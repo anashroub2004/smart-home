@@ -7,7 +7,7 @@
 
 // ---------- PICK THE NODE ----------
 #define NODE_BEDROOM          // NODE_LIVING (living + kitchen) or NODE_BEDROOM (bedroom + bathroom)
-#define KITCHEN_FC51  0       // living only: 1 if an FC-51 is mounted at the kitchen entrance
+#define KITCHEN_FC51  1       // living only: 0 if you have no FC-51 for the kitchen (D34 then stays empty)
 #define USE_MQTT     0       // 1 = also publish readings to the Pi (fill the 5 values below)
 
 const char* WIFI_SSID = "YOUR_WIFI";
@@ -25,9 +25,10 @@ const char* MQTT_PASS = "PASSWORD_FROM_/etc/smart-home/mqtt-users.txt";
 
 // ---------- PINS (same on both room nodes; GPIO number = the number after D or P on the board) ----------
 #define PIN_DHT       4
-#define PIN_FC51      34   // input only, no pull-up: power the FC-51 from 3V3
 #define PIN_LD_RX     16   // ESP RX2 <- LD2410C TX
 #define PIN_LD_TX     17   // ESP TX2 -> LD2410C RX
+#define PIN_MOTION1   18   // FC-51 = extra motion sensor of the living room / bedroom (next to the radar)
+#define PIN_FC51      34   // FC-51 = motion sensor of the kitchen / bathroom. Input only: power every FC-51 from 3V3
 #define PIN_SDA       21
 #define PIN_SCL       22
 #define PIN_FAN       25   // fan servo signal
@@ -40,19 +41,19 @@ const char* MQTT_PASS = "PASSWORD_FROM_/etc/smart-home/mqtt-users.txt";
 
 #if defined(NODE_LIVING)
   const char* NODE = "living";  const char* ROOM1 = "living";  const char* ROOM2 = "kitchen";
-  const uint8_t LUX_ADDR = 0x23;            // BH1750
+  const uint8_t LUX_ADDR = 0x39;            // TSL2561 (living room)
   const uint8_t INA_ADDR[] = {0x40};        const char* INA_NAME[] = {"living_fan"};
   const float INA_SHUNT[] = {0.1};          // ohms, printed on the board: R100 = 0.1, R020 = 0.02, R010 = 0.01
   const bool HAS_WASHER = false;
   const bool HAS_DOOR_FC51 = KITCHEN_FC51;
 #elif defined(NODE_BEDROOM)
   const char* NODE = "bedroom"; const char* ROOM1 = "bedroom"; const char* ROOM2 = "bathroom";
-  const uint8_t LUX_ADDR = 0x39;            // TSL2561
+  const uint8_t LUX_ADDR = 0x23;            // BH1750 (bedroom)
   // 0x44 = MAIN METER right after the 5V power supply: the whole house (A1 bridged to VCC, shunt R010)
   const uint8_t INA_ADDR[] = {0x40, 0x41, 0x44};  const char* INA_NAME[] = {"bedroom_fan", "washer", "MAIN (whole house)"};
   const float INA_SHUNT[] = {0.1, 0.1, 0.01};
   const bool HAS_WASHER = true;
-  const bool HAS_DOOR_FC51 = true;          // bathroom door
+  const bool HAS_DOOR_FC51 = true;          // bathroom motion sensor
 #else
   #error "define NODE_LIVING or NODE_BEDROOM"
 #endif
@@ -69,10 +70,13 @@ PubSubClient mqtt(wifi);
 
 bool light1 = false, light2 = false, washerOn = false;
 int fanStep = 0;
-int ldState = 0;               // 0 none, 1 moving, 2 still, 3 both
+int ldState = 0;               // radar: 0 none, 1 moving, 2 still, 3 both
 uint32_t ldLastFrame = 0;
-bool inside2 = false;          // FC-51 pass counter: someone is in kitchen / bathroom
-int passes = 0;
+// FC-51 (IR obstacle sensor) used as a motion sensor: anything in front = motion, held FC51_HOLD_MS
+const uint32_t FC51_HOLD_MS = 30000;   // motion stays "on" this long after the last detection
+struct Motion { int pin; const char* room; bool on; uint32_t tSeen; bool seen; };
+Motion motion1 = {PIN_MOTION1, ROOM1, false, 0, false};
+Motion motion2 = {PIN_FC51, ROOM2, false, 0, false};
 uint32_t tSensors = 0;
 
 // ---------- outputs ----------
@@ -163,16 +167,12 @@ void ldPoll() {
   }
 }
 
-// ---------- FC-51 at the doorway: each pass toggles "inside" ----------
-void fc51Poll() {
-  if (!HAS_DOOR_FC51) return;
-  static bool lastBlocked = false; static uint32_t tPass = 0;
-  bool blocked = digitalRead(PIN_FC51) == LOW;               // LOW = something in front
-  if (lastBlocked && !blocked && millis() - tPass > 1000) {  // a pass ends when the beam clears
-    tPass = millis(); passes++; inside2 = !inside2;
-    Serial.printf("FC-51 pass #%d -> %s %s\n", passes, ROOM2, inside2 ? "OCCUPIED" : "empty");
-  }
-  lastBlocked = blocked;
+// ---------- FC-51 motion sensors ----------
+bool blocked(const Motion& m) { return digitalRead(m.pin) == LOW; }   // LOW = something in front
+void motionPoll(Motion& m) {
+  if (blocked(m)) { m.tSeen = millis(); m.seen = true; }
+  bool on = m.seen && millis() - m.tSeen < FC51_HOLD_MS;
+  if (on != m.on) { m.on = on; Serial.printf("FC-51 -> %s %s\n", m.room, on ? "MOTION" : "no motion"); }
 }
 
 // ---------- wall switches: toggle type, between the pin and GND (INPUT_PULLUP) ----------
@@ -221,7 +221,7 @@ void setup() {
   Serial.begin(115200); delay(300);
   pinMode(PIN_LIGHT1, OUTPUT); pinMode(PIN_LIGHT2, OUTPUT);
   pinMode(PIN_BTN_L1, INPUT_PULLUP); pinMode(PIN_BTN_L2, INPUT_PULLUP); pinMode(PIN_BTN_FAN, INPUT_PULLUP);
-  pinMode(PIN_FC51, INPUT);
+  pinMode(PIN_MOTION1, INPUT); pinMode(PIN_FC51, INPUT);
   Wire.begin(PIN_SDA, PIN_SCL);
   Wire.setClock(50000);                       // long I2C cables in the mockup: slower = safer
   luxBegin();
@@ -238,7 +238,7 @@ void setup() {
 }
 
 void loop() {
-  ldPoll(); fc51Poll(); buttonsPoll();
+  ldPoll(); motionPoll(motion1); if (HAS_DOOR_FC51) motionPoll(motion2); buttonsPoll();
 #if USE_MQTT
   netPoll();
 #endif
@@ -261,7 +261,8 @@ void loop() {
   Serial.printf(" | light 0x%02X ", LUX_ADDR);
   if (isnan(lux)) Serial.print("NOT FOUND"); else Serial.printf("%.0f lux", lux);
   Serial.printf(" | radar %s", ldAlive ? (ldState == 0 ? "nobody" : ldState == 2 ? "still" : "moving") : "NO DATA");
-  if (HAS_DOOR_FC51) Serial.printf(" | FC-51 %s, %s %s", digitalRead(PIN_FC51) == LOW ? "BLOCKED" : "clear", ROOM2, inside2 ? "occupied" : "empty");
+  Serial.printf(" | %s FC-51 %s, %s", ROOM1, blocked(motion1) ? "BLOCKED" : "clear", motion1.on ? "MOTION" : "no motion");
+  if (HAS_DOOR_FC51) Serial.printf(" | %s FC-51 %s, %s", ROOM2, blocked(motion2) ? "BLOCKED" : "clear", motion2.on ? "MOTION" : "no motion");
   Serial.println();
   for (int i = 0; i < INA_N; i++) inaWatts(INA_ADDR[i], INA_SHUNT[i], true, INA_NAME[i]);
 
@@ -269,7 +270,8 @@ void loop() {
   String r1 = String("home/") + ROOM1 + "/";
   if (!isnan(t)) { pub(r1 + "temp", String(t, 0)); pub(r1 + "hum", String(h, 0)); }
   if (!isnan(lux)) pub(r1 + "lux", String(lux, 0));
-  if (ldAlive) { pub(r1 + "mmwave", ldState ? "1" : "0"); pub(r1 + "pir", (ldState & 1) ? "1" : "0"); }
-  if (HAS_DOOR_FC51) pub(String("home/") + ROOM2 + "/pir", inside2 ? "1" : "0");
+  if (ldAlive) pub(r1 + "mmwave", ldState ? "1" : "0");                       // radar: someone there, even still
+  pub(r1 + "pir", ((ldAlive && (ldState & 1)) || motion1.on) ? "1" : "0");       // radar "moving" OR the FC-51
+  if (HAS_DOOR_FC51) pub(String("home/") + ROOM2 + "/pir", motion2.on ? "1" : "0");
 #endif
 }
