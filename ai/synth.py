@@ -11,7 +11,7 @@ import pandas as pd
 
 from . import routine, store
 from . import settings as S
-from .spec import device_kind, doorway_sensor, radar_motion, whole_degrees
+from .spec import device_kind, doorway_sensor, fc51_sensor, presence_hold_s, radar_motion, whole_degrees
 
 
 def generate(config, days=70, end_ts=None, seed=42, routine_change_days=0, vacation=True):
@@ -35,6 +35,7 @@ def generate(config, days=70, end_ts=None, seed=42, routine_change_days=0, vacat
     level = {dv: None for dv in devs}
     rows = []
     day_plan = {}
+    last_pass, prev_where = {}, None           # FC-51 rooms: when he last passed the sensor (ai/lifesim.py)
 
     changed_from = (end - pd.Timedelta(days=routine_change_days)).date() if routine_change_days else None
     room_ids = tuple(rooms)
@@ -68,9 +69,15 @@ def generate(config, days=70, end_ts=None, seed=42, routine_change_days=0, vacat
         t_out = p["tmax"] - 2.5 * (1 - np.cos((h - 15) / 24 * 2 * np.pi))   # warmest at 15:00
         lux_sun = max(0, 800 * np.sin(np.clip((h - 6) / (p["sunset"] - 6), 0, 1) * np.pi))
         room_temp = {}
+        if where != prev_where:
+            for rid in {where, prev_where} & set(rooms):
+                last_pass[rid] = ts
+            prev_where = where
         for rid, room in rooms.items():
             sensors = room.get("sensors") or []
             occ = int(where == rid)
+            if fc51_sensor(room) and not doorway_sensor(room):        # the Pi: occupied for the hold after a pass
+                occ = int(ts - last_pass.get(rid, -1e12) < presence_hold_s(room, th))
             cooling = any(state[d] and devs[d][0] == rid and device_kind(devs[d][1]) == "thermal" for d in devs)
             temp = t_out + (1 if rid == "bedroom" else 0) - (1.2 if cooling else 0) + rng.normal(0, .3)
             room_temp[rid] = temp
@@ -84,8 +91,8 @@ def generate(config, days=70, end_ts=None, seed=42, routine_change_days=0, vacat
                 hw = " ".join(room.get("hardware") or []).lower()
                 if "mmwave" in hw:
                     rows.append((ts, f"{rid}/mmwave", occ))
-                if doorway_sensor(room):   # FC-51 at the door: 1 while someone is inside
-                    rows.append((ts, f"{rid}/pir", occ))
+                if fc51_sensor(room):      # FC-51: blinks when he passes it (in / out), this 5-min step
+                    rows.append((ts, f"{rid}/pir", int(last_pass.get(rid) == ts)))
                 elif "pir" in hw or radar_motion(room):   # PIR / the radar's "moving" miss people who sit still
                     rows.append((ts, f"{rid}/pir", int(occ and rng.random() > still)))
         for dv, (rid, c) in devs.items():

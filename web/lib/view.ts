@@ -46,11 +46,11 @@ export function tileState(cfg: DeviceConfig, st: DeviceState | undefined, offlin
   return `On${w}`;
 }
 
-/** "App · Button · Rules · AI" or "Monitor only" */
+/** "App · Switch · Rules · AI" or "Monitor only" */
 export function controlSummary(cfg: DeviceConfig): string {
   if (isMonitorOnly(cfg)) return "Monitor only";
   const c = cfg.control;
-  const parts = [c.app && "App", c.button && "Button", c.rules && "Rules", c.ai && "AI"].filter(Boolean);
+  const parts = [c.app && "App", c.button && "Switch", c.rules && "Rules", c.ai && "AI"].filter(Boolean);
   return parts.length ? parts.join(" · ") : "No one";
 }
 

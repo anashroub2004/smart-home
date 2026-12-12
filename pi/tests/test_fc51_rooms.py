@@ -1,0 +1,116 @@
+"""Rooms without a radar (docs/seed.json seed 4): the FC-51 sends motion — 1 while it sees something, 0 thirty
+seconds after the last detection — and the Pi decides who is inside (pi/house_state.py).
+    bathroom  FC-51 at the door ("doorway"): in after a pass, out after the next one
+    kitchen   FC-51 motion: occupied for the room's pir_hold_s after the last detection
+Run: python -m unittest discover -s pi/tests"""
+import json
+import sys
+import unittest
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(HERE))
+import house_state  # noqa: E402
+
+CONFIG = json.loads((HERE.parent / "docs" / "seed.json").read_text(encoding="utf-8"))["config"]
+EMPTY_OFF_S = CONFIG["thresholds"]["empty_room_off_min"] * 60
+
+
+class Fc51RoomsTest(unittest.TestCase):
+    def setUp(self):
+        self.t = 1_000_000.0
+        self.hs = house_state.HouseState(CONFIG, clock=lambda: self.t)
+        self.pulses = []                       # (time the node sends 0, room)
+
+    def see(self, room):
+        """The FC-51 sees someone now: the node sends 1, and 0 thirty seconds later."""
+        self.hs.handle(f"home/{room}/pir", "1")
+        self.pulses.append((self.t + 30, room))
+
+    def wait(self, seconds):
+        """Time passes like on the Pi: pending 0s arrive, check_holds every 5 s.
+        -> the longest time the room was empty while the clock ran (seconds), per room."""
+        empty_for, since = {}, {}
+        end = self.t + seconds
+        while self.t < end:
+            self.t = min(end, self.t + 5)
+            for p in [p for p in self.pulses if p[0] <= self.t]:
+                self.pulses.remove(p)
+                self.hs.handle(f"home/{p[1]}/pir", "0")
+            self.hs.check_holds()
+            for rid in ("kitchen", "bathroom"):
+                if self.occ(rid):
+                    since.pop(rid, None)
+                else:
+                    since.setdefault(rid, self.t)
+                    empty_for[rid] = max(empty_for.get(rid, 0), self.t - since[rid])
+        return empty_for
+
+    def occ(self, rid):
+        return self.hs.rooms[rid]["occ"]
+
+    def test_seed_marks_the_rooms(self):
+        rooms = CONFIG["rooms"]
+        self.assertTrue(house_state.doorway_room(rooms["bathroom"]))
+        self.assertFalse(house_state.doorway_room(rooms["kitchen"]))
+        self.assertFalse(house_state.doorway_room(rooms["living"]))
+
+    def test_long_shower_keeps_the_bathroom_occupied(self):
+        """The bug found on 2026-12-12: 20 min in the bathroom -> light off at minute 15 with you inside."""
+        self.see("bathroom")
+        self.assertEqual(self.occ("bathroom"), 1)
+        empty = self.wait(45 * 60)
+        self.assertEqual(empty.get("bathroom", 0), 0, "the bathroom went empty with someone inside")
+        self.see("bathroom")                                  # out through the door
+        self.assertEqual(self.occ("bathroom"), 0)
+
+    def test_lingering_at_the_door_is_one_pass(self):
+        self.see("bathroom")
+        self.wait(10)
+        self.see("bathroom")                                  # still in front of it: the node's 1 continues
+        self.wait(10)
+        self.see("bathroom")
+        self.wait(10 * 60)
+        self.assertEqual(self.occ("bathroom"), 1)
+
+    def test_seen_elsewhere_means_out_of_the_bathroom(self):
+        self.see("bathroom")
+        self.wait(5 * 60)
+        self.see("kitchen")                                   # a missed pass: he is in the kitchen now
+        self.assertEqual(self.occ("bathroom"), 0)
+        self.assertEqual(self.occ("kitchen"), 1)
+        self.wait(5 * 60)
+        self.see("bathroom")                                  # and back in: a new visit, not a way out
+        self.assertEqual(self.occ("bathroom"), 1)
+
+    def test_a_radar_does_not_end_the_visit(self):
+        """A radar can see through a 12 mm wall: the bedroom radar seeing someone is not a way out."""
+        self.see("bathroom")
+        self.hs.handle("home/bedroom/mmwave", "1")
+        self.hs.handle("home/bedroom/pir", "1")
+        self.assertEqual(self.occ("bathroom"), 1)
+
+    def test_a_missed_pass_ends_after_the_longest_visit(self):
+        self.see("bathroom")
+        self.wait(house_state.DOOR_MAX_S + 10)
+        self.assertEqual(self.occ("bathroom"), 0)
+
+    def test_kitchen_uses_its_own_hold(self):
+        hold = CONFIG["rooms"]["kitchen"]["pir_hold_s"]
+        self.assertGreater(hold, CONFIG["thresholds"]["pir_hold_s"])
+        self.see("kitchen")
+        self.wait(hold - 10)
+        self.assertEqual(self.occ("kitchen"), 1)
+        self.wait(20)
+        self.assertEqual(self.occ("kitchen"), 0)
+
+    def test_cooking_25_min_keeps_the_kitchen_light(self):
+        """In, 25 min at the stove (out of the FC-51's reach), out: the 'off when empty' rule would need
+        empty_room_off_min of emptiness before the person leaves — it must not get it."""
+        self.see("kitchen")
+        empty = self.wait(25 * 60)
+        self.assertLess(empty.get("kitchen", 0), EMPTY_OFF_S)
+
+
+if __name__ == "__main__":
+    unittest.main()

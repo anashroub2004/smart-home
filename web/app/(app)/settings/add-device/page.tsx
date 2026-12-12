@@ -261,7 +261,7 @@ export default function AddDevicePage() {
               <div className="h-label">5 · Who can change it?</div>
               <Row title="The app"><Switch on={control.app} onChange={(v) => setControl({ ...control, app: v })} label="App" /></Row>
               <Row title="A wall button" sub="A physical button on the node — works without internet">
-                <Switch on={control.button} onChange={(v) => { setControl({ ...control, button: v }); if (v && buttonPin === null) setButtonPin(freePin(pin)); }} label="Wall button" />
+                <Switch on={control.button} onChange={(v) => { setControl({ ...control, button: v }); if (v && buttonPin === null) setButtonPin(freePin(pin)); }} label="Wall switch" />
               </Row>
               <Row title="Automation rules"><Switch on={control.rules} onChange={(v) => setControl({ ...control, rules: v })} label="Rules" /></Row>
               <Row title="The AI" sub="Learns your routine and only ever switches it ON">
@@ -304,7 +304,7 @@ export default function AddDevicePage() {
                 </div>
                 {control.button && (
                   <>
-                    <div className="muted" style={{ fontSize: 12.5, margin: "12px 0 8px" }}>Wall button pin</div>
+                    <div className="muted" style={{ fontSize: 12.5, margin: "12px 0 8px" }}>Wall switch pin</div>
                     <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
                       {PINS.map((p) => {
                         const used = usedPins.has(p) || p === pin;
