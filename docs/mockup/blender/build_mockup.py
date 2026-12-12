@@ -634,7 +634,7 @@ def conductors(k):
         return ["3V3", "GND", "TX", "RX"] + ["SIG"] * 8          # fingerprint (4) + 4x4 keypad (8 lines)
     if "exit button" in p:
         return ["SIG", "GND", "SIG"]
-    if "button" in p:
+    if "button" in p or "switch" in p:
         n = p.split(":", 1)[1].count("/") + 1 if ":" in p else 1
         return ["SIG"] * n + ["GND"]
     return ["SIG", "GND"]
@@ -902,7 +902,7 @@ def build_parts(root):
             part_keypad(p, e, c)
         elif "exit button" in lp:
             part_buttons(p, e, c, 1, extra_buzzer=True)
-        elif "button" in lp:
+        elif "button" in lp or "switch" in lp:
             part_buttons(p, e, c, len(conductors(k)) - 1)
         elif "fc-51" in lp:
             part_fc51(p, e, c)
@@ -964,6 +964,7 @@ CABLE_PALETTE = [
     ("Pink", (1.0, 0.55, 0.72)), ("Brown", (0.45, 0.24, 0.08)), ("Beige", (0.88, 0.78, 0.56)),
     ("Grey", (0.50, 0.50, 0.52)), ("White", (0.96, 0.96, 0.96)), ("Olive", (0.45, 0.50, 0.10)),
     ("Maroon", (0.45, 0.04, 0.10)), ("Gold", (0.85, 0.65, 0.15)), ("Salmon", (1.0, 0.50, 0.40)),
+    ("Mint", (0.55, 0.95, 0.75)), ("Lavender", (0.72, 0.62, 0.95)), ("Dark grey", (0.22, 0.22, 0.24)),
 ]
 CABLES = []                     # legend rows filled by build_cables()
 CABLE_ROUTES = {}               # part id -> cable polyline, filled by cable_routes() in main()

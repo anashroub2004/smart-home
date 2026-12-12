@@ -1,0 +1,379 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>دليل لصق القطع</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;700&family=IBM+Plex+Mono:wght@500&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: an assembly sheet the team follows with tape in hand
+   IDEA a papercraft net: each room's four walls folded flat around its floor, every part drawn where it is stuck
+   PICTURE the whole house from above with all parts, then one unfolded room per section
+   COLOUR white board, plywood-edge tan for walls, node colours (teal living, amber bedroom, red door)
+   TYPE IBM Plex Sans Arabic + IBM Plex Mono for measurements
+   LAYOUT plan full width under the title; each room: net full width, then its table; phone: same order stacked */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#13151a);--ink:light-dark(#1b2030,#e8eaef);--muted:light-dark(#5d6474,#9aa1b0);--line:light-dark(#d9dce3,#2c313b);--board:light-dark(#f7f7f4,#1c1f26);--floor:light-dark(#eef1f5,#20242c);--edge:light-dark(#b9874f,#d3a46c);--win:light-dark(#9fd0ee,#3f7ea3);--living:light-dark(#0e8a8a,#3cc4c4);--bedroom:light-dark(#c2770e,#f0a640);--door:light-dark(#c13b36,#f07a73);--hub:light-dark(#6a4fb8,#a58ff0);--sel:light-dark(#fff1c7,#4a3d14);--furn:light-dark(#c9cdd6,#3a404b)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "IBM Plex Sans Arabic",system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(24px,4vw,56px) max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-size:clamp(32px,5vw,48px);line-height:1.08;margin:0 0 10px;letter-spacing:-.01em;text-wrap:balance}
+h2{font-size:28px;line-height:1.15;margin:0 0 6px}
+h3{font-size:17px;margin:0 0 4px}
+p{margin:0 0 10px;max-width:72ch}
+.lead{font-size:17px;color:var(--ink)}
+.num,td.n{font-family:"IBM Plex Mono",monospace;direction:ltr;unicode-bidi:isolate;white-space:nowrap}
+.key{display:flex;flex-wrap:wrap;gap:8px 18px;margin:12px 0 0;color:var(--muted);font-size:14px}
+.key span{display:inline-flex;align-items:center;gap:6px}
+.key i{width:14px;height:14px;border-radius:50%;display:inline-block}
+.nav{display:flex;gap:8px;flex-wrap:wrap;margin:16px 0 0}
+.nav a{color:var(--ink);text-decoration:none;border:1px solid var(--line);border-radius:999px;padding:8px 14px;font-size:15px;min-height:44px;display:inline-flex;align-items:center}
+.nav a:hover,.nav a:focus-visible{border-color:var(--edge);outline:none}
+.plan{margin-top:20px;border:1px solid var(--line);border-radius:10px;background:var(--board);padding:8px}
+svg.d{display:block;width:100%;direction:ltr}
+svg text{paint-order:stroke;stroke:var(--board);stroke-width:4px;stroke-linejoin:round}
+svg .mk text,svg.ic text{stroke:none}
+svg text.lb{font-weight:500;fill:var(--ink)}
+.legend{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px 18px;margin:16px 0 0;padding:14px;border:1px solid var(--line);border-radius:10px}
+.legend div{display:flex;align-items:center;gap:10px;font-size:15px}
+.legend small{display:block;color:var(--muted);font-size:13px}
+svg.ic{flex:none;width:34px;height:34px}
+svg .mk{cursor:pointer}
+svg .mk.sel circle,svg .mk.sel rect{stroke:var(--ink);stroke-width:3}
+.room{border-top:1px solid var(--line)}
+.roomhead{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:6px 20px}
+.roomhead .num{color:var(--muted);font-size:14px}
+.net{margin:16px 0;border:1px solid var(--line);border-radius:10px;background:var(--bg);padding:8px}
+.howto{color:var(--muted);font-size:14px;margin-top:4px}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th{text-align:start;font-weight:500;color:var(--muted);font-size:13px;border-bottom:1px solid var(--line);padding:8px 6px}
+td{border-bottom:1px solid var(--line);padding:9px 6px;vertical-align:top}
+tr.sel td{background:var(--sel)}
+tr.later td{color:var(--muted)}
+tr[data-id]{cursor:pointer}
+.id{display:inline-grid;place-items:center;width:26px;height:26px;border-radius:50%;color:#fff;font:500 12px "IBM Plex Mono",monospace}
+.id.planned{background:transparent!important;border:1.5px dashed currentColor}
+.pname{font-weight:500}
+.tip{color:var(--muted);font-size:14px}
+input[type=checkbox]{width:22px;height:22px;accent-color:var(--edge);margin:2px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:14px 28px;margin-top:14px}
+.grid div{border-top:2px solid var(--edge);padding-top:10px}
+.grid p{font-size:15px;margin:0}
+.progress{font-size:15px;color:var(--muted);margin-top:10px}
+.foot{color:var(--muted);font-size:14px}
+@media(max-width:600px){table{font-size:14px}th,td{padding:6px 4px}.stack thead{display:none}.stack tr{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{border:0;padding:2px 0}.stack td.wide{grid-column:1/-1}.stack td[data-l]{grid-column:1/-1}.stack td[data-l]::before{content:attr(data-l) ": ";color:var(--muted);font-size:13px}}
+</style>
+</head>
+<body>
+<header class="band"><div class="wrap">
+  <h1>أماكن القطع: دليل اللصق غرفة غرفة</h1>
+  <p class="lead">20 قطعة تنلصق هلّق في 3 غرف، و4 أماكن بنتركها فاضية لعقدة الباب (لاحقاً). كل بُعد مقيس <b>من الزاوية الداخلية لحد منتصف القطعة</b>، والارتفاع <b>من الأرضية لحد منتصف القطعة</b>. "الأيسر" و"الأيمن" زي ما بتشوفهم وإنت واقف قدّام الواجهة (اللي فيها الباب الرئيسي).</p>
+  <h2 style="font-size:20px;margin-top:18px">رموز القطع</h2>
+  <div class="legend" id="legend"></div>
+  <div class="key">
+    <span><i style="background:var(--living)"></i>أخضر: عقدة الصالة (ESP32 #1)</span>
+    <span><i style="background:var(--bedroom)"></i>برتقالي: عقدة غرفة النوم (ESP32 #2)</span>
+    <span><i style="border:1.5px dashed var(--door)"></i>أحمر متقطّع: عقدة الباب لاحقاً، اترك المكان فاضي</span>
+    <span><i style="border:1.5px dashed var(--muted);border-radius:3px"></i>مربع متقطّع: معلّق تحت العارضة (من فوق)</span>
+  </div>
+  <nav class="nav" aria-label="الغرف"><a href="#living">الصالة + المطبخ</a><a href="#bedroom">غرفة النوم</a><a href="#bathroom">الحمام</a><a href="#tape">طريقة اللصق</a></nav>
+  <div class="plan"><svg class="d" id="plan" role="img" aria-label="مسقط البيت من فوق مع أرقام كل القطع"></svg></div>
+  <p class="progress" id="progress"></p>
+</div></header>
+
+<section class="band room" id="living"><div class="wrap">
+  <div class="roomhead"><h2>الصالة + المطبخ</h2><span class="num">77.6 × 32.2 cm من الداخل</span></div>
+  <p>رادار واحد وحساس ضوء واحد بيغطّوا المساحة كلها (الصالة والمطبخ مفتوحين)، ومعهم حساسين حركة FC-51: واحد جنب الرادار (19) وواحد للمطبخ (18). أماكن الـ FC-51 اقتراح، جرّبها قبل ما تعتمد. الأرضية بالنص، والجدران الأربعة مفتوحة حواليها زي علبة كرتون مفرودة: كل جدار مرسوم من جوّا، وطرفه الملاصق للأرضية هو أسفل الجدار.</p>
+  <div class="net"><svg class="d" data-room="living" role="img" aria-label="الصالة والمطبخ مفرودة: الأرضية وأربع جدران مع أماكن القطع"></svg></div>
+  <div class="scroll"><table class="stack" data-table="living"></table></div>
+</div></section>
+
+<section class="band room" id="bedroom"><div class="wrap">
+  <div class="roomhead"><h2>غرفة النوم</h2><span class="num">54.2 × 24.2 cm من الداخل</span></div>
+  <p>الرادار على الجدار الأيسر وبيطلّع نحو اليمين، وجنبه حساس حركة FC-51 (20). حساس الضوء (BH1750) على الجدار الداخلي مقابل الشبّاك الخلفي.</p>
+  <div class="net"><svg class="d" data-room="bedroom" role="img" aria-label="غرفة النوم مفرودة مع أماكن القطع"></svg></div>
+  <div class="scroll"><table class="stack" data-table="bedroom"></table></div>
+</div></section>
+
+<section class="band room" id="bathroom"><div class="wrap">
+  <div class="roomhead"><h2>الحمام</h2><span class="num">22.2 × 24.2 cm من الداخل</span></div>
+  <p>ما فيه رادار: حساس حركة FC-51 عند الباب، أي حركة قدّامه بتضوّي الضو 30 ثانية بعد آخر كشف. زر ضوء الحمام برّا، على جدار الصالة (رقم 17 في جدول الصالة).</p>
+  <div class="net"><svg class="d" data-room="bathroom" role="img" aria-label="الحمام مفرود مع أماكن القطع"></svg></div>
+  <div class="scroll"><table class="stack" data-table="bathroom"></table></div>
+</div></section>
+
+<section class="band room" id="tape"><div class="wrap">
+  <h2>طريقة اللصق بالدبل فيس</h2>
+  <p>هذا تركيب مبدئي: إذا مسك منيح وما في مشاكل، بنعتمده.</p>
+  <div class="grid">
+    <div><h3>علّم قبل ما تلصق</h3><p>قيس من الزاوية الداخلية بالمسطرة، وارسم إشارة + خفيفة بقلم رصاص عند منتصف القطعة. الإشارة هي اللي بتنطابق مع الرسم.</p></div>
+    <div><h3>لاصق إسفنجي سميك</h3><p>استعمل دبل فيس إسفنجي (1 لـ 2 مم): بيبعّد لحامات الدبابيس عن الخشب وبيمسك على الوجه الأبيض الأملس. امسح مكان اللصق بقطعة قماش ناشفة قبل.</p></div>
+    <div><h3>لا تغطّي الحساس</h3><p>اللاصق على ظهر اللوحة بس. الرادار: الوجه اللي عليه رسمة الهوائي للغرفة، وما في ولا إشي معدني قدّامه.</p></div>
+    <div><h3>المراوح بدها قاعدة</h3><p>السيرفو بينلصق على مكعب صغير أو قطعة خشب، بحيث يكون مركز المروحة على بعد 3.4 سم من الجدار. لفّ الريشة بإيدك قبل ما تعتمد، وتأكد إنها ما بتلمس الجدار.</p></div>
+    <div><h3>اللمبات مع العارضة</h3><p>العارضة بتنشال، فالأسهل تلصق اللمبة تحتها وهي على الطاولة وبعدين ترجّعها فوق الجدران. البُعد على العارضة مقيس من الوجه الداخلي للجدار الأيسر.</p></div>
+    <div><h3>بعد اللصق</h3><p>صوّر كل غرفة من فوق وابعتلي الصور. منها بنحدد مكان ثقب السلك لكل قطعة في الأرضية العلوية، قبل ما تنلزق على المكعبات.</p></div>
+  </div>
+  <p class="foot" style="margin-top:18px">تحديث 10/12 (حسب <span dir="ltr">firmware/WIRING.md</span>): الـ FC-51 الأربعة صارت حساسات حركة (18 المطبخ، 19 الصالة، 20 غرفة النوم، 14 الحمام)، حساسا الضوء تبادلا (TSL2561 بالصالة، BH1750 بغرفة النوم)، والأزرار صارت مفاتيح toggle، وقطع الباب صار رقمها 22–25. تغيّرت 3 أماكن عن ملف التصميم بسبب سماكة الخشب (12 مم): مروحة الصالة 0.6 سم أبعد عن الجدار الأيسر، ومروحة غرفة النوم 1 سم أبعد عن الجدار الداخلي، وزر ضوء الحمام 1 سم أبعد عن الباب. الصح هو اللي في هذه الصفحة. علامات "لُصقت" بتنحفظ على هذا الجهاز بس.</p>
+</div></section>
+
+<script>
+{
+const T = 1.2, H = 25, W = 80, D = 60;
+const FRONT = [[10, 24, 8, 18, "w"], [36, 44, 0, 20, "d"], [54, 74, 8, 18, "w"]];
+const INNER = [[44, 52, 0, 20, "d"], [60, 68, 0, 20, "d"]];
+const BACK = [[14, 34, 8, 18, "w"]];
+const BEAMS = [[16, "العارضة الأمامية"], [46, "العارضة الخلفية"]];
+const ROOMS = {
+  living: { x0: 1.2, x1: 78.8, y0: 1.2, y1: 33.4, name: "الأرضية",
+    S: ["الجدار الأمامي", FRONT], N: ["الجدار الداخلي الطويل", INNER], W: ["الجدار الأيسر", []], E: ["الجدار الأيمن", []],
+    href: "الجدار الأيسر", vref: "الجدار الأمامي" },
+  bedroom: { x0: 1.2, x1: 55.4, y0: 34.6, y1: 58.8, name: "الأرضية",
+    S: ["الجدار الداخلي الطويل", INNER], N: ["الجدار الخلفي", BACK], W: ["الجدار الأيسر", []], E: ["جدار الحمام", []],
+    href: "الجدار الأيسر", vref: "الجدار الداخلي" },
+  bathroom: { x0: 56.6, x1: 78.8, y0: 34.6, y1: 58.8, name: "الأرضية",
+    S: ["الجدار الداخلي الطويل", INNER], N: ["الجدار الخلفي", BACK], W: ["جدار غرفة النوم", []], E: ["الجدار الأيمن", []],
+    href: "جدار غرفة النوم", vref: "الجدار الداخلي" },
+};
+const FURN = [
+  ["living", 22, 9, 8, 18], ["living", 1.4, 10, 3, 16], ["living", 11, 13, 7, 8], ["living", 72.8, 8, 6, 25.2], ["living", 58, 1.2, 14.8, 6], ["living", 54, 16, 10, 8],
+  ["bedroom", 2, 40, 16, 18.8], ["bedroom", 19, 54.6, 4, 4], ["bedroom", 24, 53.8, 10, 5], ["bedroom", 40, 53.3, 15, 5.5],
+  ["bathroom", 70.3, 49.3, 8.5, 9.5], ["bathroom", 58, 52.8, 4, 6], ["bathroom", 73.3, 36, 5.5, 4],
+];
+// the kinds of parts: icon + name in the legend
+const KINDS = {
+  radar: ["رادار LD2410C", "يكشف وجود شخص"], temp: ["DHT11", "حرارة ورطوبة"], light: ["حساس ضوء", "BH1750 / TSL2561"],
+  lamp: ["لمبة LED", "معلّقة تحت العارضة"], fan: ["مروحة", "سيرفو SG90 + ريشة"], btn: ["مفاتيح toggle", "تشغيل يدوي"],
+  ir: ["FC-51", "حساس حركة (حتى 30 سم)"], washer: ["غسالة", "صندوق فيه سيرفو"], lock: ["قفل الباب", "لاحقاً"], finger: ["بصمة + أرقام", "لاحقاً، من برّا"],
+};
+// face: S N W E (a wall of that room), C (hangs under a beam), F (on the floor); x, y = plan centre; z = height of the centre
+// pl / nl: side of the name label on the plan / on the unfolded room (a above, b below, l left, r right)
+const P = [
+  { id: 1, k: "radar", s: "رادار", room: "living", node: "living", f: "W", x: 1.2, y: 17, z: 15, n: "رادار LD2410C", tip: "بيطلّع نحو اليمين على طول الصالة والمطبخ. وجه الهوائي للغرفة." },
+  { id: 2, k: "temp", s: "حرارة", room: "living", node: "living", f: "N", x: 30, y: 33.4, z: 12, n: "حرارة ورطوبة DHT11", tip: "الشبك للغرفة، بعيد عن الشباك والمروحة." },
+  { id: 3, k: "light", s: "حساس ضوء", room: "living", node: "living", f: "N", x: 18, y: 33.4, z: 18, n: "حساس ضوء TSL2561", tip: "اللوحة على الجدار والحساس الصغير يطلّع على الشبابيك الأمامية. بعيد عن اللمبة." },
+  { id: 4, k: "lamp", s: "لمبة الصالة", room: "living", node: "living", f: "C", x: 20, y: 17, z: 24, n: "لمبة الصالة", tip: "تحت العارضة الأمامية، نازلة عنها 1 سم." },
+  { id: 5, k: "lamp", s: "لمبة المطبخ", room: "living", node: "living", f: "C", x: 65, y: 17, z: 24, n: "لمبة المطبخ", tip: "تحت العارضة الأمامية، فوق منطقة المطبخ." },
+  { id: 6, k: "fan", s: "مروحة", room: "living", node: "living", f: "W", x: 1.2, y: 30, z: 14, off: 3.4, n: "مروحة الصالة (SG90)", tip: "على قاعدة صغيرة، ومركزها 3.4 سم عن الجدار. المحور لفوق والريشة أفقية." },
+  { id: 7, k: "btn", s: "مفاتيح", room: "living", node: "living", f: "S", x: 33, y: 1.2, z: 8, nl: "l", n: "مفاتيح: ضوء الصالة / المروحة / ضوء المطبخ", tip: "من جوّا، يسار الباب الرئيسي، بينها وبين الباب 1.8 سم." },
+  { id: 19, k: "ir", s: "حركة", room: "living", node: "living", f: "W", x: 1.2, y: 21, z: 15, pl: "r", n: "FC-51 حركة الصالة", tip: "اقتراح: جنب الرادار، 4 سم أقرب للخلف منه، وبيطلّع لليمين. اضبط البرغي حتى ما يشوف الكنباية (تقريباً 8 سم)." },
+  { id: 18, k: "ir", s: "حركة المطبخ", room: "living", node: "living", f: "N", x: 56, y: 33.4, z: 12, n: "FC-51 حركة المطبخ", tip: "اقتراح: على الجدار الداخلي من جهة الصالة، بين باب غرفة النوم وباب الحمام، وبيطلّع على ممر المطبخ. اضبط البرغي أقل من بعد الطاولة (تقريباً 6 سم)." },
+  { id: 17, k: "btn", s: "مفتاح الحمام", room: "living", node: "bedroom", f: "N", x: 70, y: 33.4, z: 8, n: "مفتاح ضوء الحمام", tip: "من جهة الصالة، يمين باب الحمام. سلكه بيروح لعقدة غرفة النوم." },
+  { id: 22, k: "lock", s: "قفل", room: "living", node: "door", f: "S", x: 44, y: 1.2, z: 10, st: "planned", n: "قفل الباب (SG90)", tip: "لاحقاً: ورا الدفّة، على حافة الباب اليمين." },
+  { id: 24, k: "ir", s: "حساس الباب", room: "living", node: "door", f: "S", x: 36.6, y: 1.2, z: 3, st: "planned", n: "FC-51 فتح الباب", tip: "لاحقاً: عند حافة الباب اليسار، تحت." },
+  { id: 25, k: "btn", s: "زر خروج", room: "living", node: "door", f: "S", x: 46, y: 1.2, z: 8, st: "planned", n: "زر الخروج + بازر", tip: "لاحقاً: من جوّا يمين الباب." },
+  { id: 23, k: "finger", s: "بصمة", room: "living", node: "door", f: "S", x: 47, y: 1.2, z: 12, st: "planned", out: true, n: "بصمة R503 + لوحة أرقام", tip: "لاحقاً: على الواجهة من برّا، يمين الباب." },
+  { id: 8, k: "radar", s: "رادار", room: "bedroom", node: "bedroom", f: "W", x: 1.2, y: 47, z: 15, n: "رادار LD2410C", tip: "فوق السرير، وبيطلّع نحو اليمين. وجه الهوائي للغرفة." },
+  { id: 20, k: "ir", s: "حركة", room: "bedroom", node: "bedroom", f: "W", x: 1.2, y: 51, z: 15, n: "FC-51 حركة غرفة النوم", tip: "اقتراح: جنب الرادار، 4 سم أقرب للخلف منه، فوق السرير، وبيطلّع لليمين. الشعاع أفقي فوق السرير." },
+  { id: 9, k: "temp", s: "حرارة", room: "bedroom", node: "bedroom", f: "E", x: 55.4, y: 47, z: 12, n: "حرارة ورطوبة DHT11", tip: "على جدار الحمام من جهة غرفة النوم." },
+  { id: 10, k: "light", s: "حساس ضوء", room: "bedroom", node: "bedroom", f: "S", x: 24, y: 34.6, z: 18, n: "حساس ضوء BH1750", tip: "مقابل الشباك الخلفي، والحساس بيطلّع عليه." },
+  { id: 11, k: "lamp", s: "لمبة", room: "bedroom", node: "bedroom", f: "C", x: 28, y: 47, z: 24, n: "لمبة غرفة النوم", tip: "تحت العارضة الخلفية." },
+  { id: 12, k: "fan", s: "مروحة", room: "bedroom", node: "bedroom", f: "E", x: 55.4, y: 38, z: 14, off: 3.4, pl: "a", n: "مروحة غرفة النوم (SG90)", tip: "بالزاوية بين جدار الحمام والجدار الداخلي، على قاعدة، ومركزها 3.4 سم عن الجدارين." },
+  { id: 13, k: "btn", s: "مفاتيح", room: "bedroom", node: "bedroom", f: "S", x: 42.5, y: 34.6, z: 8, n: "مفاتيح: ضوء / مروحة غرفة النوم", tip: "جنب باب غرفة النوم، من جوّا الغرفة." },
+  { id: 14, k: "ir", s: "حركة", room: "bathroom", node: "bedroom", f: "S", x: 58.6, y: 34.6, z: 3, n: "FC-51 حركة الحمام", tip: "من جوّا الحمام، ملاصق لحافة الباب، وبيطلّع لليمين عبر الفتحة. أي حدا بيمرّ = حركة. اضبط البرغي حتى يكشف 8 سم بس." },
+  { id: 15, k: "lamp", s: "لمبة", room: "bathroom", node: "bedroom", f: "C", x: 68, y: 47, z: 24, n: "لمبة الحمام", tip: "تحت العارضة الخلفية، فوق الحمام." },
+  { id: 16, k: "washer", s: "غسالة", room: "bathroom", node: "bedroom", f: "F", x: 60, y: 44, z: 0, pl: "b", n: "الغسالة: صندوق 6×6×8 فيه SG90", tip: "على الأرض، ملاصقة لجدار غرفة النوم." },
+];
+const R1 = v => Math.round(v * 10) / 10;
+const beamOf = y => BEAMS.find(b => y >= b[0] - 1 && y <= b[0] + 3);
+function place(p) {
+  const r = ROOMS[p.room];
+  if (p.f === "C") return { where: beamOf(p.y)[1] + " (معلّقة تحتها)", dist: R1(p.x - T), ref: "من الجدار الأيسر", h: "24" };
+  if (p.f === "F") return { where: "على الأرض، ملاصقة لجدار غرفة النوم", dist: R1(p.y - r.y0), ref: "من الجدار الداخلي للمنتصف", h: "0" };
+  const horiz = p.f === "S" || p.f === "N";
+  const along = horiz ? p.x - r.x0 : p.y - r.y0;
+  return { where: p.out ? "الواجهة من برّا" : r[p.f][0], dist: R1(p.out ? p.x : along), ref: "من " + (p.out ? "الزاوية اليسرى من برّا" : horiz ? r.href : r.vref), h: String(p.z) };
+}
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+let done = {};
+try { done = JSON.parse(localStorage.getItem("mockup-placement-done") || "{}"); } catch (e) { done = {}; }
+let selected = null;
+const col = node => `var(--${node})`;
+
+// a small drawing of the part, centred on (x, y), inside a circle of radius r, in colour c
+function icon(k, x, y, r, c) {
+  const sw = Math.max(1.4, r * 0.13), L = (a, b, e, f) => `<line x1="${x + a * r}" y1="${y + b * r}" x2="${x + e * r}" y2="${y + f * r}"/>`;
+  const g = (inner) => `<g stroke="${c}" fill="none" stroke-width="${sw}" stroke-linecap="round">${inner}</g>`;
+  switch (k) {
+    case "radar": return g([0.2, 0.4, 0.6].map(q => `<path d="M ${x - 0.35 * r} ${y - q * r} A ${q * r} ${q * r} 0 0 1 ${x - 0.35 * r} ${y + q * r}"/>`).join("") +
+      `<circle cx="${x - 0.42 * r}" cy="${y}" r="${0.09 * r}" fill="${c}"/>`);
+    case "temp": return g(L(0, -0.55, 0, 0.12) + `<circle cx="${x}" cy="${y + 0.32 * r}" r="${0.2 * r}" fill="${c}"/>`);
+    case "light": return g(`<circle cx="${x}" cy="${y}" r="${0.22 * r}" fill="${c}"/>` +
+      [0, 45, 90, 135, 180, 225, 270, 315].map(a => { const q = a * Math.PI / 180; return L(0.36 * Math.cos(q), 0.36 * Math.sin(q), 0.56 * Math.cos(q), 0.56 * Math.sin(q)); }).join(""));
+    case "lamp": return g(`<circle cx="${x}" cy="${y - 0.12 * r}" r="${0.32 * r}" fill="${c}"/>` + L(-0.15, 0.32, 0.15, 0.32) + L(-0.1, 0.48, 0.1, 0.48));
+    case "fan": return `<g fill="${c}">` + [0, 120, 240].map(a => `<ellipse cx="${x}" cy="${y - 0.3 * r}" rx="${0.16 * r}" ry="${0.3 * r}" transform="rotate(${a} ${x} ${y})"/>`).join("") + `<circle cx="${x}" cy="${y}" r="${0.12 * r}"/></g>`;
+    case "btn": return `<g fill="${c}">` + [-0.42, 0, 0.42].map(dx => `<rect x="${x + (dx - 0.14) * r}" y="${y - 0.14 * r}" width="${0.28 * r}" height="${0.28 * r}" rx="${0.05 * r}"/>`).join("") + `</g>`;
+    case "ir": return g(`<circle cx="${x - 0.25 * r}" cy="${y}" r="${0.17 * r}" fill="${c}"/><circle cx="${x + 0.25 * r}" cy="${y}" r="${0.17 * r}"/>` + L(-0.5, 0.42, 0.5, 0.42));
+    case "washer": return g(`<rect x="${x - 0.45 * r}" y="${y - 0.5 * r}" width="${0.9 * r}" height="${r}" rx="${0.1 * r}"/><circle cx="${x}" cy="${y + 0.05 * r}" r="${0.25 * r}"/>`);
+    case "lock": return g(`<rect x="${x - 0.35 * r}" y="${y - 0.05 * r}" width="${0.7 * r}" height="${0.55 * r}" rx="${0.06 * r}" fill="${c}"/><path d="M ${x - 0.22 * r} ${y - 0.05 * r} V ${y - 0.3 * r} A ${0.22 * r} ${0.22 * r} 0 0 1 ${x + 0.22 * r} ${y - 0.3 * r} V ${y - 0.05 * r}"/>`);
+    case "finger": return g([0.15, 0.32, 0.5].map(q => `<path d="M ${x - q * r} ${y + 0.3 * r} V ${y} A ${q * r} ${q * r} 0 0 1 ${x + q * r} ${y} V ${y + 0.3 * r}"/>`).join(""));
+  }
+  return "";
+}
+// the marker: coloured disc (dashed square if it hangs under a beam) with the part's drawing in white
+function marker(p, X, Y, r) {
+  const planned = p.st === "planned", c = col(p.node), fg = planned ? c : "#fff";
+  const back = p.f === "C"
+    ? `<rect x="${X - r}" y="${Y - r}" width="${2 * r}" height="${2 * r}" rx="${r * 0.3}" fill="${c}" stroke="var(--ink)" stroke-width="1.2" stroke-dasharray="3 2"/>`
+    : `<circle cx="${X}" cy="${Y}" r="${r}" fill="${planned ? "var(--board)" : c}" stroke="${c}" stroke-width="1.6" ${planned ? 'stroke-dasharray="3 2"' : ""}/>`;
+  return `<g class="mk${selected === p.id ? " sel" : ""}" data-id="${p.id}" tabindex="0" role="button" aria-label="${esc(p.id + " " + p.n)}">${back}${icon(p.k, X, Y, r, fg)}</g>`;
+}
+// the name beside a marker
+function label(p, X, Y, r, side, size, short) {
+  const txt = esc(short ? String(p.id) : `${p.id} ${p.s}`);
+  const at = { r: [X + r + 5, Y + size * 0.35, "start"], l: [X - r - 5, Y + size * 0.35, "end"], a: [X, Y - r - 6, "middle"], b: [X, Y + r + size + 2, "middle"] }[side];
+  return `<text class="lb" x="${at[0]}" y="${at[1]}" text-anchor="${at[2]}" font-size="${size}">${txt}</text>`;
+}
+
+// ---- the whole house from above
+function drawPlan(svg) {
+  const Wd = svg.clientWidth || 800, span = 112, pad = 14;
+  const s = Math.min(12, (Wd - 2 * pad) / span), X = x => pad + x * s, Y = y => pad + 22 + (D - y) * s;
+  const Hpx = D * s + 2 * pad + 56;
+  svg.setAttribute("height", Hpx); svg.setAttribute("viewBox", `0 0 ${Wd} ${Hpx}`);
+  let o = "";
+  const rect = (x, y, w, d, fill, extra = "") => `<rect x="${X(x)}" y="${Y(y + d)}" width="${w * s}" height="${d * s}" fill="${fill}" ${extra}/>`;
+  o += rect(0, 0, W, D, "var(--floor)");
+  for (const f of FURN) o += rect(f[1], f[2], f[3], f[4], "none", `stroke="var(--furn)" stroke-width="1"`);
+  for (const [by] of BEAMS) o += rect(0, by, W, 2, "none", `stroke="var(--muted)" stroke-dasharray="4 3" stroke-width="1"`);
+  const walls = [[0, 0, W, T], [0, D - T, W, T], [0, 0, T, D], [W - T, 0, T, D], [T, 34 - T / 2, W - 2 * T, T], [56 - T / 2, 34 + T / 2, T, D - 34 - T * 1.5]];
+  for (const w of walls) o += rect(...w, "var(--edge)");
+  const cut = (list, y0) => list.forEach(([a, b, , , k]) => { o += rect(a, y0, b - a, T, k === "w" ? "var(--win)" : "var(--floor)"); });
+  cut(FRONT, 0); cut(BACK, D - T); cut(INNER, 34 - T / 2);
+  o += rect(84, 15, 26, 30, "none", `stroke="var(--hub)" stroke-dasharray="6 4" stroke-width="1.5"`);
+  const t = (x, y, txt, size = 13, anchor = "middle", fill = "var(--muted)") => `<text x="${x}" y="${y}" text-anchor="${anchor}" font-size="${size}" fill="${fill}">${esc(txt)}</text>`;
+  const big = s > 7;
+  o += t(X(97), Y(45) - 8, "الـ Hub (مكشوف)", 12, "middle", "var(--hub)");
+  o += t(X(40), Y(0) + 34, "▼ الواجهة: الباب الرئيسي", 13, "middle", "var(--ink)");
+  o += t(X(0), Y(D) - 8, "الجدار الأيسر", 12, "start");
+  o += t(X(80), Y(D) - 8, "الجدار الأيمن", 12, "end");
+  if (big) { o += t(X(28), Y(56), "غرفة النوم", 15, "middle", "var(--ink)"); o += t(X(67), Y(56), "الحمام", 15, "middle", "var(--ink)"); o += t(X(42), Y(24), "الصالة + المطبخ", 15, "middle", "var(--ink)"); }
+  const r = big ? 13 : 8, size = big ? 13 : 11;
+  let marks = "", labels = "";
+  for (const p of P) {
+    const px = p.off ? (p.f === "W" ? p.x + p.off : p.x - p.off) : p.f === "W" ? p.x + 1 : p.f === "E" ? p.x - 1 : p.x;
+    const py = p.out ? -1.6 : p.off && p.f === "E" ? p.y : p.f === "S" ? p.y + 1 : p.f === "N" ? p.y - 1 : p.y;
+    marks += marker(p, X(px), Y(py), r);
+    if (p.st === "planned") continue;
+    const side = p.pl || { W: "r", E: "l", S: "a", N: "b", C: "b", F: "r" }[p.f];
+    labels += label(p, X(px), Y(py), r, side, size, !big);
+  }
+  if (big) labels += t(X(49), Y(0) - r - 4, "22–25 عقدة الباب (لاحقاً)", 12, "start", "var(--door)");
+  svg.innerHTML = o + marks + labels;
+}
+
+// ---- one room as an unfolded box: floor in the middle, its four walls laid flat around it (inside faces)
+function drawNet(svg, id) {
+  const r = ROOMS[id], w = r.x1 - r.x0, d = r.y1 - r.y0, pad = 10;
+  const Wd = svg.clientWidth || 800;
+  const s = Math.min(10, (Wd - 2 * pad) / (w + 2 * H));
+  const offX = (Wd - (w + 2 * H) * s) / 2, M = (x, y) => [offX + x * s, pad + y * s];
+  const Hpx = (d + 2 * H) * s + 2 * pad;
+  svg.setAttribute("height", Hpx); svg.setAttribute("viewBox", `0 0 ${Wd} ${Hpx}`);
+  const F = {
+    N: (a, z) => M(H + a, H - z), S: (a, z) => M(H + a, H + d + z),
+    W: (a, z) => M(H - z, H + d - a), E: (a, z) => M(H + w + z, H + d - a),
+  };
+  const box = (x, y, bw, bh, fill, extra = "") => { const [a, b] = M(x, y); return `<rect x="${a}" y="${b}" width="${bw * s}" height="${bh * s}" fill="${fill}" ${extra}/>`; };
+  let o = "";
+  for (const [x, y, bw, bh] of [[H, 0, w, H], [H, H + d, w, H], [0, H, H, d], [H + w, H, H, d]]) o += box(x, y, bw, bh, "var(--board)", `stroke="var(--edge)" stroke-width="1.5"`);
+  o += box(H, H, w, d, "var(--floor)", `stroke="var(--edge)" stroke-width="2.5"`);
+  let g = "";
+  const line = (p, q) => `<line x1="${p[0]}" y1="${p[1]}" x2="${q[0]}" y2="${q[1]}"/>`;
+  for (const f of ["N", "S"]) { for (let a = 5; a < w; a += 5) g += line(F[f](a, 0), F[f](a, H)); for (let z = 5; z < H; z += 5) g += line(F[f](0, z), F[f](w, z)); }
+  for (const f of ["W", "E"]) { for (let a = 5; a < d; a += 5) g += line(F[f](a, 0), F[f](a, H)); for (let z = 5; z < H; z += 5) g += line(F[f](0, z), F[f](d, z)); }
+  o += `<g stroke="var(--line)" stroke-width="1">${g}</g>`;
+  for (const f of ["N", "S"]) for (const [a0, a1, z0, z1, k] of r[f][1]) {
+    const lo = Math.max(a0, r.x0) - r.x0, hi = Math.min(a1, r.x1) - r.x0;
+    if (hi <= lo) continue;
+    const p = F[f](lo, f === "N" ? z1 : z0), q = F[f](hi, f === "N" ? z0 : z1);
+    o += `<rect x="${Math.min(p[0], q[0])}" y="${Math.min(p[1], q[1])}" width="${Math.abs(q[0] - p[0])}" height="${Math.abs(q[1] - p[1])}" fill="${k === "w" ? "var(--win)" : "var(--bg)"}" stroke="var(--edge)" stroke-width="1" ${k === "d" ? 'stroke-dasharray="4 3"' : ""}/>`;
+  }
+  for (const [by] of BEAMS) {
+    const y0 = Math.max(by, r.y0), y1 = Math.min(by + 2, r.y1);
+    if (y1 > y0) o += box(H, H + (r.y1 - y1), w, y1 - y0, "none", `stroke="var(--muted)" stroke-dasharray="4 3"`);
+  }
+  for (const f of FURN.filter(f => f[0] === id)) o += box(H + f[1] - r.x0, H + r.y1 - f[2] - f[4], f[3], f[4], "none", `stroke="var(--furn)"`);
+  const t = (p, txt, anchor = "middle", rot = 0, size = 12, fill = "var(--muted)") => `<text x="${p[0]}" y="${p[1]}" text-anchor="${anchor}" font-size="${size}" fill="${fill}" ${rot ? `transform="rotate(${rot} ${p[0]} ${p[1]})"` : ""}>${esc(txt)}</text>`;
+  o += t(F.N(w / 2, H - 2.2), r.N[0] + " ↑ أعلى الجدار");
+  o += t(F.S(w / 2, H - 1.2), r.S[0] + " ↓ أعلى الجدار");
+  o += t(F.W(d / 2, H - 1.4), r.W[0], "middle", -90);
+  o += t(F.E(d / 2, H - 1.4), r.E[0], "middle", 90);
+  const zero = (p, dx, dy) => `<text x="${p[0] + dx}" y="${p[1] + dy}" font-family="IBM Plex Mono, monospace" font-size="11" fill="var(--edge)" text-anchor="middle">0</text>`;
+  o += zero(F.N(0, 0), 7, -4) + zero(F.S(0, 0), 7, 13) + zero(F.W(0, 0), -7, -5) + zero(F.E(0, 0), 7, -5);
+  o += t(M(H + w / 2, H + d - 1.2), "الأرضية (منظر من فوق)", "middle", 0, 12);
+  const rr = s > 6 ? 12 : 8, size = s > 6 ? 13 : 11;
+  let marks = "", labels = "";
+  for (const p of P.filter(p => p.room === id)) {
+    let pt;
+    if (p.f === "C" || p.f === "F") pt = M(H + p.x - r.x0, H + r.y1 - p.y);
+    else { const horiz = p.f === "S" || p.f === "N"; pt = F[p.f](horiz ? p.x - r.x0 : p.y - r.y0, p.z); }
+    if (p.f === "F") o += box(H + p.x - 3 - r.x0, H + r.y1 - p.y - 3, 6, 6, "none", `stroke="var(--bedroom)" stroke-width="1.5"`);
+    marks += marker(p, pt[0], pt[1], rr);
+    if (p.st !== "planned") labels += label(p, pt[0], pt[1], rr, p.nl || "r", size, false);
+  }
+  svg.innerHTML = o + marks + labels;
+}
+
+const miniIcon = (k, c, planned) => `<svg class="ic" viewBox="0 0 34 34" aria-hidden="true">${planned
+  ? `<circle cx="17" cy="17" r="15" fill="none" stroke="${c}" stroke-width="1.6" stroke-dasharray="3 2"/>${icon(k, 17, 17, 15, c)}`
+  : `<circle cx="17" cy="17" r="15" fill="${c}"/>${icon(k, 17, 17, 15, "#fff")}`}</svg>`;
+
+function legend() {
+  document.getElementById("legend").innerHTML = Object.entries(KINDS).map(([k, [a, b]]) => {
+    const planned = k === "lock" || k === "finger";
+    return `<div>${miniIcon(k, planned ? "var(--door)" : "var(--muted)", planned)}<span>${esc(a)}<small>${esc(b)}</small></span></div>`;
+  }).join("");
+}
+
+function tables() {
+  for (const tb of document.querySelectorAll("[data-table]")) {
+    const id = tb.dataset.table;
+    const rows = P.filter(p => p.room === id).map(p => {
+      const q = place(p), planned = p.st === "planned";
+      return `<tr data-id="${p.id}" class="${planned ? "later" : ""}${selected === p.id ? " sel" : ""}">
+        <td>${planned ? "" : `<input type="checkbox" id="done-${p.id}" data-done="${p.id}" ${done[p.id] ? "checked" : ""} aria-label="لُصقت القطعة ${p.id}">`}</td>
+        <td>${miniIcon(p.k, col(p.node), planned)}</td>
+        <td class="wide"><div class="pname"><span class="num">${p.id}</span> · ${esc(p.n)}</div><div class="tip">${esc(p.tip)}</div></td>
+        <td data-l="المكان">${esc(q.where)}</td>
+        <td data-l="البعد"><span class="num">${q.dist} cm</span> <span class="tip">${esc(q.ref)}</span></td>
+        <td data-l="الارتفاع"><span class="num">${q.h} cm</span></td></tr>`;
+    }).join("");
+    tb.innerHTML = `<thead><tr><th>لُصقت</th><th>الرمز</th><th>القطعة</th><th>المكان</th><th>البعد للمنتصف</th><th>الارتفاع</th></tr></thead><tbody>${rows}</tbody>`;
+  }
+  const now = P.filter(p => p.st !== "planned"), n = now.filter(p => done[p.id]).length;
+  document.getElementById("progress").textContent = `لُصقت ${n} من ${now.length} قطعة. اضغط على أي قطعة في الرسم أو على سطرها بالجدول حتى تتعلّم بالمكانين.`;
+}
+
+function render() {
+  drawPlan(document.getElementById("plan"));
+  for (const svg of document.querySelectorAll("svg[data-room]")) drawNet(svg, svg.dataset.room);
+}
+function select(id) {
+  selected = selected === id ? null : id;
+  document.querySelectorAll("[data-id]").forEach(el => el.classList.toggle("sel", Number(el.dataset.id) === selected));
+}
+document.addEventListener("click", e => {
+  const cb = e.target.closest("[data-done]");
+  if (cb) {
+    done[cb.dataset.done] = cb.checked;
+    try { localStorage.setItem("mockup-placement-done", JSON.stringify(done)); } catch (err) {}
+    tables(); return;
+  }
+  const el = e.target.closest("[data-id]");
+  if (el) select(Number(el.dataset.id));
+});
+document.addEventListener("keydown", e => {
+  const el = e.target.closest && e.target.closest("g.mk");
+  if (el && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); select(Number(el.dataset.id)); }
+});
+legend(); tables(); render();
+let lastW = 0;
+const ro = new ResizeObserver(() => { const w = document.getElementById("plan").clientWidth; if (w !== lastW) { lastW = w; render(); } });
+document.querySelectorAll("svg.d").forEach(s => ro.observe(s));
+}
+</script>
+</body>
+</html>
