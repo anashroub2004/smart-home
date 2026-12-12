@@ -6,29 +6,29 @@
 
 | # | Part | Node | Cable colour | Wires inside | Length ≈ (cm) |
 |---|---|---|---|---|---|
-| 01 | LD2410C radar | عقدة الصالة (ESP32 #1) | Red | 4: 5V, GND, TX, RX | 120 |
-| 02 | DHT11 | عقدة الصالة (ESP32 #1) | Orange | 3: 3V3, GND, SIG | 86 |
-| 03 | TSL2561 (0x39) | عقدة الصالة (ESP32 #1) | Yellow | 4: 3V3, GND, SDA, SCL | 105 |
-| 04 | LED light (living) | عقدة الصالة (ESP32 #1) | Lime | 2: SIG, GND | 146 |
-| 05 | LED light (kitchen) | عقدة الصالة (ESP32 #1) | Green | 2: SIG, GND | 67 |
-| 06 | Fan · SG90 servo | عقدة الصالة (ESP32 #1) | Teal | 3: 5V, GND, SIG | 113 |
-| 07 | Toggle switches: living light / fan / kitchen light | عقدة الصالة (ESP32 #1) | Cyan | 4: SIG, SIG, SIG, GND | 98 |
-| 08 | LD2410C radar | عقدة غرفة النوم (ESP32 #2) | Sky blue | 4: 5V, GND, TX, RX | 136 |
+| 01 | LD2410C radar | عقدة الصالة (ESP32 #1) | Red | 4: 5V, GND, TX, RX | 116 |
+| 02 | DHT11 | عقدة الصالة (ESP32 #1) | Orange | 3: 3V3, GND, SIG | 91 |
+| 03 | TSL2561 (0x39) | عقدة الصالة (ESP32 #1) | Yellow | 4: 3V3, GND, SDA, SCL | 108 |
+| 04 | LED light (living) | عقدة الصالة (ESP32 #1) | Lime | 2: SIG, GND | 143 |
+| 05 | LED light (kitchen) | عقدة الصالة (ESP32 #1) | Green | 2: SIG, GND | 60 |
+| 06 | Fan · SG90 servo | عقدة الصالة (ESP32 #1) | Teal | 3: 5V, GND, SIG | 115 |
+| 07 | Toggle switches: living light / fan / kitchen light | عقدة الصالة (ESP32 #1) | Cyan | 4: SIG, SIG, SIG, GND | 93 |
+| 08 | LD2410C radar | عقدة غرفة النوم (ESP32 #2) | Sky blue | 4: 5V, GND, TX, RX | 135 |
 | 09 | DHT11 | عقدة غرفة النوم (ESP32 #2) | Blue | 3: 3V3, GND, SIG | 77 |
 | 10 | BH1750 (0x23) | عقدة غرفة النوم (ESP32 #2) | Navy | 4: 3V3, GND, SDA, SCL | 103 |
-| 11 | LED light | عقدة غرفة النوم (ESP32 #2) | Purple | 2: SIG, GND | 168 |
+| 11 | LED light | عقدة غرفة النوم (ESP32 #2) | Purple | 2: SIG, GND | 172 |
 | 12 | Fan · SG90 servo | عقدة غرفة النوم (ESP32 #2) | Magenta | 3: 5V, GND, SIG | 73 |
 | 13 | Toggle switches: bedroom light / fan | عقدة غرفة النوم (ESP32 #2) | Pink | 3: SIG, SIG, GND | 75 |
-| 14 | FC-51 bathroom motion (door) | عقدة غرفة النوم (ESP32 #2) | Brown | 3: 3V3, GND, SIG | 53 |
-| 15 | LED light | عقدة غرفة النوم (ESP32 #2) | Beige | 2: SIG, GND | 74 |
-| 16 | Washer · SG90 servo | عقدة غرفة النوم (ESP32 #2) | Grey | 3: 5V, GND, SIG | 56 |
-| 17 | Toggle switch: bathroom light | عقدة غرفة النوم (ESP32 #2) | White | 2: SIG, GND | 58 |
-| 18 | FC-51 kitchen motion | عقدة الصالة (ESP32 #1) | Olive | 3: 3V3, GND, SIG | 59 |
-| 19 | FC-51 living motion | عقدة الصالة (ESP32 #1) | Maroon | 3: 3V3, GND, SIG | 115 |
-| 20 | FC-51 bedroom motion | عقدة غرفة النوم (ESP32 #2) | Gold | 3: 3V3, GND, SIG | 142 |
-| 22 | Door lock · SG90 (later) | عقدة الباب (لاحقاً) | Salmon | 3: 5V, GND, SIG | 95 |
-| 23 | R503 + keypad 4×4 (later) | عقدة الباب (لاحقاً) | Mint | 12: 3V3, GND, TX, RX, SIG, SIG, SIG, SIG, SIG, SIG, SIG, SIG | 95 |
-| 24 | FC-51 door open (later) | عقدة الباب (لاحقاً) | Lavender | 3: 3V3, GND, SIG | 97 |
-| 25 | Exit button + buzzer (later) | عقدة الباب (لاحقاً) | Dark grey | 3: SIG, GND, SIG | 91 |
+| 14 | FC-51 bathroom motion (door) | عقدة غرفة النوم (ESP32 #2) | Brown | 3: 3V3, GND, SIG | 52 |
+| 15 | LED light | عقدة غرفة النوم (ESP32 #2) | Beige | 2: SIG, GND | 73 |
+| 16 | Washer · SG90 servo | عقدة غرفة النوم (ESP32 #2) | Grey | 3: 5V, GND, SIG | 55 |
+| 17 | Toggle switch: bathroom light | عقدة غرفة النوم (ESP32 #2) | White | 2: SIG, GND | 59 |
+| 18 | FC-51 kitchen motion | عقدة الصالة (ESP32 #1) | Olive | 3: 3V3, GND, SIG | 65 |
+| 19 | FC-51 living motion | عقدة الصالة (ESP32 #1) | Maroon | 3: 3V3, GND, SIG | 114 |
+| 20 | FC-51 bedroom motion | عقدة غرفة النوم (ESP32 #2) | Gold | 3: 3V3, GND, SIG | 140 |
+| 22 | Door lock · SG90 (later) | عقدة الباب (لاحقاً) | Salmon | 3: 5V, GND, SIG | 86 |
+| 23 | R503 + keypad 4×4 (later) | عقدة الباب (لاحقاً) | Mint | 12: 3V3, GND, TX, RX, SIG, SIG, SIG, SIG, SIG, SIG, SIG, SIG | 90 |
+| 24 | FC-51 door open (later) | عقدة الباب (لاحقاً) | Lavender | 3: 3V3, GND, SIG | 85 |
+| 25 | Exit button + buzzer (later) | عقدة الباب (لاحقاً) | Dark grey | 3: SIG, GND, SIG | 84 |
 
 Wire roles: 5V red, GND black, 3V3 orange, SDA blue, SCL green, SIG yellow, TX white, RX purple.

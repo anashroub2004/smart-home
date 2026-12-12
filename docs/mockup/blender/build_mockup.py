@@ -81,7 +81,12 @@ MOCKUP_DIR = os.path.dirname(DATA_PATH)
 with open(DATA_PATH, encoding="utf-8") as fh:
     DATA = json.load(fh)
 W, D, H, T = DATA["W"], DATA["D"], DATA["H"], DATA["T"]
-FLOOR_Z = DATA["FLOOR_Z"]
+FLOOR_Z = DATA["FLOOR_Z"]                       # middle of the cable cavity (the page's wire level)
+# v4 as built: base slab + 3 x 3 spacer cubes + top floor, all 12 mm plywood; beams on top of the walls
+SLAB, GAP, BASE_Z = DATA["SLAB"], DATA["GAP"], DATA["BASE_Z"]
+SPACERS, BEAMS, LEAF = DATA["SPACERS"], DATA["BEAMS"], DATA["LEAF"]
+CAV_TOP, CAV_BOT = -SLAB, BASE_Z + SLAB          # the cable cavity between the two floors
+TABLE_Z = BASE_Z                                # the table the mockup and the open hub stand on
 ROOMS, WALLS, FURN, COMP, HUB = DATA["ROOMS"], DATA["WALLS"], DATA["FURN"], DATA["COMP"], DATA["HUB"]
 ROUTES = {r["id"]: r for r in DATA["ROUTES"]}
 
@@ -108,6 +113,8 @@ def args():
             a0, a1 = a[i + 1].split("-"); o["frames"] = (int(a0), int(a1)); i += 1
         elif k == "--views":                      # orthographic x-ray views to renders/views/
             o["views"] = True
+        elif k == "--rooms":                      # six x-ray views per room to renders/rooms/<room>/
+            o["rooms"] = True
         elif k == "--wire-colors":
             global WIRE_COLOR_MODE
             WIRE_COLOR_MODE = a[i + 1]; i += 1
@@ -197,6 +204,12 @@ def make_materials():
     mat("foam_white", (0.86, 0.87, 0.89), 0.85)
     mat("floor", (0.92, 0.92, 0.90), 0.8, alpha=1.0 - 1e-4)          # alpha animated (transparent floor)
     mat("base_board", (0.05, 0.06, 0.08), 0.7)                      # dark, so the wires stand out
+    mat("plywood_edge", (0.80, 0.66, 0.46), 0.7)                    # the spacer cubes (raw plywood)
+    mat("breadboard", (0.95, 0.94, 0.90), 0.6)
+    mat("breadboard_holes", (0.55, 0.55, 0.55), 0.8)
+    mat("rail_red", (0.85, 0.10, 0.10), 0.5)
+    mat("rail_blue", (0.10, 0.25, 0.85), 0.5)
+    mat("hub_mat", (0.20, 0.21, 0.24), 0.8)                         # the open hub area on the table
     mat("spacer", (0.75, 0.75, 0.72), 0.4, metal=0.6)
     mat("glass", (0.70, 0.86, 0.95), 0.05, alpha=0.22)
     mat("acrylic", (0.85, 0.93, 0.98), 0.03, alpha=0.08)
@@ -357,12 +370,11 @@ def build_house(root):
     cw = coll("House/Walls")
     cf = coll("House/Floor")
     walls_root = empty("Walls_root", (0, 0, 0), cw, root)
-    # base board, spacers, raised floor
-    box("Base_board", -1, -1, -3.5, W + 2, D + 2, 0.5, "base_board", root, cf, bevel=0.1)
-    for sx in (10, 30, 50, 70):
-        for sy in (10, 22, 45, 55):
-            cyl(f"Floor_spacer_{sx}_{sy}", (sx, sy, -1.75), 0.45, 2.5, "spacer", root, cf, seg=6)
-    floor = box("Raised_floor", -1, -1, -0.5, W + 2, D + 2, 0.5, "floor", root, cf, bevel=0.05)
+    # base slab, 9 spacer cubes (3 cm), top floor - 12 mm plywood as built (v4)
+    box("Base_slab", 0, 0, BASE_Z, W, D, SLAB, "base_board", root, cf, bevel=0.05)
+    for sx, sy in SPACERS:
+        box(f"Floor_spacer_{sx}_{sy}", sx, sy, CAV_BOT, 3, 3, GAP, "plywood_edge", root, cf, bevel=0.03)
+    floor = box("Top_floor", 0, 0, CAV_TOP, W, D, SLAB, "floor", root, cf, bevel=0.03)
     # floor holes (grommets) where each cable / wire bundle goes down
     for k in COMP:
         if k["id"] in CABLE_ROUTES:
@@ -407,8 +419,8 @@ def build_house(root):
             pos = op[1]
         piece(pos, s1, 0, H, f"part{k}")
     # ceiling beams (they carry the LED lights)
-    for bx, by, bw in ((0, 16.2, 50), (50, 16.2, 30), (0, 46.2, 56), (56, 46.2, 24)):
-        box(f"Ceiling_beam_{bx}_{by}", bx, by, H - 0.6, bw, 1.6, 0.6, "foam_white", walls_root, cw)
+    for by, _name in BEAMS:                          # 80 x 2 beams resting on top of the walls (v4)
+        box(f"Ceiling_beam_{by}", 0, by, H, W, 2, T, "foam_white", walls_root, cw)
     return walls_root, floor
 
 
@@ -647,25 +659,30 @@ def mount(k):
     p = k["p"].lower()
     rz = lambda deg: (0, 0, math.radians(deg))
     if k["r"] == "hub":
-        return (x, y, -3.1), (math.radians(90), 0, 0), "flat"           # lies on the hub floor, front up
+        return (x, y, TABLE_Z), (math.radians(90), 0, 0), "flat"        # lies on the table, front up
     if "washer" in p:
         return (x, y, 0), rz(-90), "floor"
     if "fc-51" in p and ("door" in p):
         return (x, y, z), rz(-90), "jamb"                               # looks east across the doorway
     if z >= 20:
-        return (x, y, H - 0.6), (math.radians(-90), 0, 0), "ceiling"    # under the ceiling beam, front down
-    if x < 1:
-        return (T / 2, y, z), rz(-90), "wall"
-    if 33 < y < 34:
-        return (x, 34 - T / 2, z), rz(180), "wall"
-    if 34 < y < 35:
-        return (x, 34 + T / 2, z), rz(0), "wall"
-    if 55 < x < 56:
-        return (56 - T / 2, y, z), rz(90), "wall"
-    if 0 < y < 1:
-        return (x, T / 2, z), rz(0), "wall"
-    if y < 0:
-        return (x, -T / 2, z), rz(180), "wall"
+        return (x, y, H), (math.radians(-90), 0, 0), "ceiling"          # under the ceiling beam, front down
+    # on the nearest wall face within 1 cm (the part's side of the wall), facing away from the wall
+    best = None
+    for w in WALLS:
+        horiz = w["a"][1] == w["b"][1]
+        c0, c1 = (w["a"][0], w["b"][0]) if horiz else (w["a"][1], w["b"][1])
+        along, across, wc = (x, y, w["a"][1]) if horiz else (y, x, w["a"][0])
+        if not (min(c0, c1) - 0.5 <= along <= max(c0, c1) + 0.5):
+            continue
+        for side in (-1, 1):
+            face = wc + side * T / 2
+            d = (across - face) * side                                  # >= 0 when the part is on this side
+            if -0.05 <= d <= 1.0 and (best is None or d < best[0]):
+                rot = (0 if side > 0 else 180) if horiz else (-90 if side > 0 else 90)
+                loc = (x, face, z) if horiz else (face, y, z)
+                best = (d, loc, rot)
+    if best:
+        return best[1], rz(best[2]), "wall"
     return (x, y, z), rz(0), "bracket"
 
 
@@ -820,38 +837,48 @@ def part_router(p, e, c):
         cyl(p + f"_antenna_{i}", (0, 3.0, 0), 0.3, 6.0, "black_plastic", piv, c, axis="Y", seg=16)
 
 
+BB_W, BB_D, BB_H = 8.2, 3.4, 0.85        # one breadboard (x along the board, y across), two side by side
+BB_GAP = 0.4                              # the DevKit straddles the gap between the two boards
+
+
+def flat_box(name, x0, n0, u0, w, d, h, material, e, c, bevel=0.0):
+    """Box in plan terms for a part lying flat (mount 'flat'): x east, n north, u up, from the part's centre."""
+    return box(name, x0, u0, -(n0 + d), w, h, d, material, e, c, bevel=bevel)
+
+
 def part_esp32(p, e, c, node, planned):
-    # expansion board (black, screw terminals) with the DevKit plugged in
-    pcb(p + "_expansion", 8.0, 6.0, "pcb_black", e, c, y0=0.6, t=0.16, z0=-3.0)
-    for sx, sz in ((-3.6, -2.6), (3.6, -2.6), (-3.6, 2.6), (3.6, 2.6)):
-        cyl(p + f"_standoff_{sx}_{sz}", (sx, 0.3, sz), 0.2, 0.6, "gold", e, c, axis="Y", seg=8)
-    y = 0.76
-    for row, zz in (("a", -2.75), ("b", 2.15)):
-        for i in range(8):
-            box(p + f"_terminal_{row}_{i}", -3.8 + i * 0.95, y, zz, 0.9, 0.8, 0.6, "terminal_green", e, c)
-    for zz in (-1.6, 1.0):
-        box(p + f"_socket_{zz}", -2.75, y, zz, 5.5, 0.85, 0.3, "black_plastic", e, c)
-    dk = y + 0.85
-    box(p + "_devkit_pcb", -2.75, dk, -1.4, 5.5, 0.16, 2.8, "pcb_black", e, c, bevel=0.02)
-    box(p + "_wroom_pcb", -0.9, dk + 0.16, -1.25, 2.55, 0.08, 1.8, "pcb_blue", e, c)
-    box(p + "_wroom_shield", -0.75, dk + 0.24, -1.1, 1.75, 0.3, 1.5, "steel", e, c)
-    box(p + "_antenna_trace", 1.05, dk + 0.24, -1.1, 0.5, 0.02, 1.5, "gold", e, c)
-    box(p + "_usb", -2.95, dk + 0.16, -0.4, 0.6, 0.3, 0.8, "steel", e, c)
+    # two breadboards side by side (no expansion board, v4) with the ESP32 DevKit across the gap between them
+    for i, n0 in enumerate((-BB_GAP / 2 - BB_D, BB_GAP / 2)):
+        flat_box(p + f"_breadboard_{i}", -BB_W / 2, n0, 0, BB_W, BB_D, BB_H, "breadboard", e, c, bevel=0.05)
+        outer = n0 + 0.25 if i == 0 else n0 + BB_D - 0.45
+        flat_box(p + f"_rail_red_{i}", -BB_W / 2 + 0.3, outer, BB_H, BB_W - 0.6, 0.06, 0.01, "rail_red", e, c)
+        flat_box(p + f"_rail_blue_{i}", -BB_W / 2 + 0.3, outer + 0.14, BB_H, BB_W - 0.6, 0.06, 0.01, "rail_blue", e,
+                 c)
+        flat_box(p + f"_holes_{i}", -BB_W / 2 + 0.3, n0 + 0.7, BB_H, BB_W - 0.6, BB_D - 1.4, 0.005, "breadboard_holes",
+                 e, c)
+    for side in (-1, 1):                                          # the DevKit's two pin rows in the boards
+        flat_box(p + f"_header_{side}", -2.6, side * 1.15 - 0.12, BB_H, 5.2, 0.24, 0.85, "black_plastic", e, c)
+    dk = BB_H + 0.85
+    flat_box(p + "_devkit_pcb", -2.75, -1.4, dk, 5.5, 2.8, 0.16, "pcb_black", e, c, bevel=0.02)
+    flat_box(p + "_wroom_pcb", 0.2, -0.9, dk + 0.16, 2.55, 1.8, 0.08, "pcb_blue", e, c)
+    flat_box(p + "_wroom_shield", 0.35, -0.75, dk + 0.24, 1.75, 1.5, 0.3, "steel", e, c)
+    flat_box(p + "_antenna_trace", 2.15, -0.75, dk + 0.24, 0.5, 1.5, 0.02, "gold", e, c)
+    flat_box(p + "_usb", -2.95, -0.4, dk + 0.16, 0.6, 0.8, 0.3, "steel", e, c)
     for i, bx in enumerate((-2.2, -1.6)):
-        box(p + f"_button_{i}", bx, dk + 0.16, -1.3, 0.35, 0.25, 0.35, "black_plastic", e, c)
-    box(p + "_label", -3.9, y, 2.95, 7.8, 0.05, 0.25, "label_" + node, e, c)
+        flat_box(p + f"_button_{i}", bx, 1.0, dk + 0.16, 0.35, 0.35, 0.25, "black_plastic", e, c)
+    flat_box(p + "_label", -BB_W / 2, -BB_GAP / 2 - BB_D - 0.35, 0, BB_W, 0.3, 0.05, "label_" + node, e, c)
     if planned:
         for ob in list(e.children_recursive):
             if ob.type == "MESH":
                 ob.data.materials[0] = MATS["planned_ghost"]
 
 
-def part_power(p, e, c):
+def part_power(p, e, c, n_ina=3):
     box(p + "_supply_5V", -3.8, 0, -2.8, 4.0, 2.4, 2.4, "black_plastic", e, c, bevel=0.2)
     box(p + "_supply_label", -3.2, 2.41, -2.2, 2.8, 0.02, 1.2, "white_gloss", e, c)
     cyl(p + "_capacitor", (1.0, 0.65, -2.0), 0.5, 1.3, "capacitor", e, c, axis="Y", seg=24)
     cyl(p + "_cap_top", (1.0, 1.31, -2.0), 0.48, 0.02, "steel", e, c, axis="Y", seg=24)
-    for i in range(3):
+    for i in range(n_ina):
         pcb(p + f"_ina226_{i}", 2.3, 1.6, "pcb_purple", e, c, y0=0.1, t=0.16, z0=0.4, x0=-3.8 + i * 2.6)
         box(p + f"_ina226_{i}_shunt", -3.4 + i * 2.6, 0.26, 1.0, 0.8, 0.12, 0.4, "chip", e, c)
         box(p + f"_ina226_{i}_terminal", -2.6 + i * 2.6, 0.26, 1.3, 0.9, 0.7, 0.6, "terminal_green", e, c)
@@ -875,8 +902,6 @@ def build_parts(root):
         e["part_id"], e["node"], e["status"], e["note"] = k["id"], node, k["st"], k.get("note", "")
         p = name
         lp = k["p"].lower()
-        if k["r"] == "hub" and k["x"] < HUB["x"] + 6:                   # keep clear of the hub's west wall
-            e = empty(p + "_offset", (0.5, 0, 0), c, e, size=0.1)
         if kind == "bracket":                                           # small wall shelf under fans
             sh = empty(p + "_shelf", (0, 0, 0), c, e, size=0.3)
             box(p + "_shelf_plate", -2.2, -2.2, -0.3, 4.4, 4.4, 0.3, "foam_white", sh, c, bevel=0.05)
@@ -913,7 +938,8 @@ def build_parts(root):
         elif "esp32" in lp:
             part_esp32(p, e, c, node, planned)
         elif "supply" in lp:
-            part_power(p, e, c)
+            n_ina = next((int(t[0]) for t in lp.split() if len(t) >= 2 and t[0].isdigit() and t[1] in "x×"), 3)
+            part_power(p, e, c, n_ina)
         else:
             box(p + "_box", -1.2, 0, -1.2, 2.4, 2.4, 2.4, "label_" + node, e, c)
         if planned:
@@ -924,32 +950,44 @@ def build_parts(root):
     return items
 
 
-# --------------------------------------------------------------------------------------------- hub box
+# --------------------------------------------------------------------------------------------- hub (open area, v4)
+def part_at(word, node=None):
+    return next((k for k in COMP if k["r"] == "hub" and word in k["p"].lower() and (node is None or k["node"] == node)),
+                None)
+
+
 def build_hub(root):
+    """The hub is an open area on the table east of the house (no box, v4): a mat under the modules, plus the cables
+    between the modules, all computed from the modules' positions in the data."""
     c = coll("Hub/Box")
-    e = empty("Hub_box", (HUB["x"], HUB["y"], 0), c, root, size=2)
-    box("Hub_base", 0, 0, -3.5, HUB["w"], HUB["d"], 0.4, "base_board", e, c, bevel=0.05)
-    box("Hub_acrylic_floor", 0.1, 0.1, -3.1, HUB["w"] - 0.2, HUB["d"] - 0.2, 0.05, "acrylic", e, c)
-    t = 0.3
-    for nm, x, y, w, d in (("south", 0, 0, HUB["w"], t), ("north", 0, HUB["d"] - t, HUB["w"], t),
-                           ("west", 0, t, t, HUB["d"] - 2 * t), ("east", HUB["w"] - t, t, t, HUB["d"] - 2 * t)):
-        box(f"Hub_acrylic_{nm}", x, y, -3.1, w, d, HUB["h"], "acrylic", e, c, bevel=0.03)
-    box("Hub_acrylic_lid", 0, 0, -3.1 + HUB["h"], HUB["w"], HUB["d"], t, "acrylic", e, c, bevel=0.03)
-    # cable duct from the house's east side to the hub (under-floor level)
-    box("Cable_duct_east", 80 - HUB["x"] - 0.5, 30.4 - HUB["y"], -2.6, HUB["x"] - 80 + 0.8, 2.2, 2.0, "conduit", e,
-        c, bevel=0.1)
-    # cables inside the hub: Ethernet Pi <-> router, 5V to the ESP32 boards, USB-C to the Pi
+    e = empty("Hub_area", (HUB["x"], HUB["y"], TABLE_Z), c, root, size=2)
+    box("Hub_mat", 0, 0, 0, HUB["w"], HUB["d"], 0.05, "hub_mat", e, c, bevel=0.02)
     cw = coll("Wires/Hub cables")
-    poly_curve("Cable_ethernet_Pi_router", [(92.9, 36.6, -2.4), (92.9, 36.6, -0.4), (93.4, 39.5, -0.4),
-                                            (93.4, 39.5, -1.2)], 0.22, "ethernet", root, cw)
-    for i, (tx, ty) in enumerate(((88, 27.2), (97, 27.2))):
-        for j, role in enumerate(("5V", "GND")):
-            o = j * 0.18
-            poly_curve(f"Cable_5V_to_ESP32_{i}_{role}", [(95.5 + o, 22.5 + o, -1.0), (95.5 + o, 26.0 + o, -1.0),
-                                                       (tx + 1.5 + o, 26.0 + o, -1.0), (tx + 1.5 + o, ty + o, -1.6)],
-                       WIRE_R * 1.6, "wire_" + role, root, cw)
-    poly_curve("Cable_USB_C_Pi", [(85.6, 41.4, -2.0), (85.6, 41.1, -1.4), (85.5, 40.8, -2.0)], 0.2, "cable_white",
-               root, cw)
+    z = TABLE_Z
+    pi, router, supply = part_at("raspberry"), part_at("router"), part_at("supply")
+    if pi and router:                                   # Ethernet: the Pi's port (south-east corner) -> the router
+        px, py = pi["x"] + 4.3, pi["y"] - 1.4
+        rx = router["x"] - 4.0
+        poly_curve("Cable_ethernet_Pi_router", [(px, py, z + 1.6), (px + 1.2, py, z + 1.6), (px + 2.0, py, z + 0.4),
+                                                (rx, py, z + 0.6)], 0.22, "ethernet", root, cw)
+    if pi:                                              # USB-C from the 27 W brick
+        bx, by = pi["x"] - 2.7, pi["y"] + 3.5
+        poly_curve("Cable_USB_C_Pi", [(bx, by, z + 1.0), (bx - 0.3, by - 0.4, z + 1.2), (bx - 0.4, by - 0.9, z + 1.1)],
+                   0.2, "cable_white", root, cw)
+    if supply:                                          # 5V + GND from the supply to each ESP32's breadboard rails
+        sx, sy = supply["x"] - 2.0, supply["y"] + 2.8
+        for i, node in enumerate(("living", "bedroom")):
+            esp = esp_of(node)
+            if not esp:
+                continue
+            ty = esp["y"] - BB_GAP / 2 - BB_D + 0.3
+            lane = sy + 1.4 + i * 0.5
+            tx = esp["x"] + 1.5
+            for j, role in enumerate(("5V", "GND")):
+                o = j * 0.18
+                poly_curve(f"Cable_5V_to_ESP32_{node}_{role}",
+                           [(sx + i * 2 + o, sy, z + 0.5), (sx + i * 2 + o, lane + o, z + 0.3), (tx + o, lane + o, z + 0.3),
+                            (tx + o, ty + o, z + BB_H + 0.05)], WIRE_R * 1.6, "wire_" + role, root, cw)
     return e
 
 
@@ -968,6 +1006,9 @@ CABLE_PALETTE = [
 ]
 CABLES = []                     # legend rows filled by build_cables()
 CABLE_ROUTES = {}               # part id -> cable polyline, filled by cable_routes() in main()
+# under-floor lanes (real y, cm): the middle row of spacer cubes (y 28.5 .. 31.5) splits the cavity
+LIV_TRUNK, LIV_EXIT = 21.5, 25.8          # living side: trunk band from y 21.5 north, exit band from y 25.8 north
+BED_TRUNK, BED_EXIT = 36.75, 34.6         # bedroom side: trunk band from y 36.75 south, exit band from y 34.6 south
 
 
 def esp_of(node):
@@ -976,9 +1017,10 @@ def esp_of(node):
 
 def cable_routes():
     """Tidy layout for one cable per part, with the page's topology (part -> its floor hole -> under the floor to
-    the node's trunk -> out of the east wall -> its ESP32) but its own lane and height for every cable, ordered so
-    the cables of one layer never cross. Layers (z under the floor): living from the south / from the north,
-    bedroom (two layers), door node (later)."""
+    the node's trunk -> out of the floor gap on the east side -> its ESP32) but its own lane and height for every
+    cable, ordered so the cables of one layer never cross. v4: the cavity is 3 cm (z -4.2 .. -1.2) with a 3 x 3 grid
+    of spacer cubes; the middle row (y 28.5 .. 31.5) splits it, so the living-side cables run south of it and the
+    bedroom-side cables north of it. Layers (z): living (two), bedroom (two), door node (two, later)."""
     groups = {}
     used = set()
     for k in COMP:
@@ -990,7 +1032,7 @@ def cable_routes():
         # two parts going down at the same spot (a light's wire reaches the wall where a radar hangs): own hole,
         # 1.2 cm further along the wall
         while (round(pts[i_d][0], 1), round(pts[i_d][1], 1)) in used:
-            along_y = pts[i_d][0] < 1 or pts[i_d][0] > W - 1
+            along_y = pts[i_d][0] < T + 1 or pts[i_d][0] > W - T - 1
             for q in pts[1:i_d + 1]:
                 if along_y:
                     q[1] += 1.2
@@ -999,38 +1041,47 @@ def cable_routes():
         used.add((round(pts[i_d][0], 1), round(pts[i_d][1], 1)))
         hole = pts[i_d]
         node = k["node"]
-        s = -1 if k["y"] > 34 else 1                    # bedroom trunk lies north of the exit: mirror y
-        edge = 26.0 if s == 1 else 36.9                 # outer edge of the trunk band (real y)
+        s = -1 if k["y"] > 34 else 1                    # bedroom side lies north of the spacer row: mirror y
+        edge = LIV_TRUNK if s == 1 else BED_TRUNK       # outer edge of the trunk band (real y)
         cls = "A" if s * hole[1] < s * edge else "B"    # source beyond the trunk (A) or between trunk and exit (B)
         groups.setdefault((node, s, cls), []).append((k, pts[:i_d], hole))
-    layer_z = {("living", "A"): -0.85, ("living", "B"): -1.15, ("bedroom", "A"): -1.5, ("bedroom", "B"): -1.8,
-               ("door", "A"): -2.15, ("door", "B"): -2.45}
+    top = CAV_TOP - CABLE_R - 0.05                      # highest cable layer, just under the top floor
+    layer_z = {("living", "A"): top, ("living", "B"): top - 0.3, ("bedroom", "A"): top - 0.65,
+               ("bedroom", "B"): top - 0.95, ("door", "A"): top - 1.3, ("door", "B"): top - 1.6}
     out = {}
     for (node, s, cls), items in groups.items():
         z = layer_z[(node, cls)]
         # in mirrored coordinates (y' = s*y) every cable runs "north" from trunk to exit; ordering that avoids crossings:
         # class A by x descending, class B by x ascending -> trunk y' ascending, turn x descending, exit y' ascending
         items.sort(key=lambda it: -it[2][0] if cls == "A" else it[2][0])
-        e0 = 30.65 if s == 1 else 32.35
         for i, (k, prefix, hole) in enumerate(items):
-            trunk = (26.0 + i * 0.35) if s == 1 else (36.75 - i * 0.35)    # living y 26 ->, bedroom y 36.75 <-
+            trunk = (LIV_TRUNK + i * 0.35) if s == 1 else (BED_TRUNK - i * 0.35)
             ex = 79.45 - i * 0.32
-            exit_y = (e0 + i * 0.32) if s == 1 else (e0 - i * 0.32)
+            exit_y = (LIV_EXIT + i * 0.32) if s == 1 else (BED_EXIT - i * 0.32)
             out[k["id"]] = {"prefix": [tuple(q) for q in prefix], "hole": hole, "z": z, "trunk": trunk, "ex": ex,
                             "exit_y": exit_y}
-    # hub side: per node, turn x so cables heading to the board edge do not cross
+    # on the table: per node, the cables fan out to the west edge of their ESP32's breadboards, one row each
+    # (sorted like their exits, so none cross); a cable going north turns early if it is the northern one, a cable
+    # going south turns early if it is the southern one
     for node in ("living", "bedroom", "door"):
         esp = esp_of(node)
-        ids = [k["id"] for k in COMP if k["id"] in out and k["node"] == node]
+        ids = sorted((k["id"] for k in COMP if k["id"] in out and k["node"] == node), key=lambda i: out[i]["exit_y"])
         if not esp or not ids:
             continue
-        edge = esp["y"] + 3
-        north = all(out[i]["exit_y"] < edge for i in ids)
-        ids.sort(key=lambda i: -out[i]["exit_y"] if north else out[i]["exit_y"])
-        x0 = esp["x"] + (0.5 if esp["x"] < HUB["x"] + 6 else 0) - 0.3 * (len(ids) - 1) / 2
+        y0, y1 = esp["y"] - BB_D - BB_GAP / 2 + 0.5, esp["y"] + BB_D + BB_GAP / 2 - 0.5
+        if node == "living":                            # stay south of the bedroom cables crossing this board
+            y1 = min(y1, BED_EXIT - 0.32 * 12 - 0.5)
+        step = (y1 - y0) / max(1, len(ids) - 1)
+        xw = esp["x"] - BB_W / 2
+        north = [i for j, i in enumerate(ids) if y0 + j * step >= out[i]["exit_y"]]
+        south = [i for i in ids if i not in north]
         for j, i in enumerate(ids):
-            out[i]["turn_x"] = x0 + j * 0.3
-            out[i]["edge"] = edge
+            out[i]["target"] = y0 + j * step
+            out[i]["xw"] = xw
+        for grp, rev in ((north, True), (south, False)):
+            grp.sort(key=lambda i: out[i]["exit_y"], reverse=rev)
+            for j, i in enumerate(grp):
+                out[i]["turn_x"] = xw - 3.6 + j * 0.3
     routes = {}
     for k in COMP:
         c = out.get(k["id"])
@@ -1040,8 +1091,8 @@ def cable_routes():
         z = c["z"]
         pts = list(c["prefix"]) + [(x, y, 0.0), (x, y, z), (x, c["trunk"], z), (c["ex"], c["trunk"], z),
                                     (c["ex"], c["exit_y"], z), (c["turn_x"], c["exit_y"], z),
-                                    (c["turn_x"], c["edge"] + (0.8 if c["exit_y"] > c["edge"] else -0.8), z),
-                                    (c["turn_x"], c["edge"], -1.55)]
+                                    (c["turn_x"], c["target"], z), (c["xw"] + 0.6, c["target"], z),
+                                    (c["xw"] + 0.6, c["target"], TABLE_Z + BB_H)]
         clean = [pts[0]]
         for q in pts[1:]:
             if (Vector(q) - Vector(clean[-1])).length > 1e-4:
@@ -1073,7 +1124,7 @@ def place_tag(tx, hy):
     """y for a number tag near a hole: not under a ceiling beam (top view) and not on another tag."""
     for dy in (-1.6, 1.8, -3.6, 3.8, -5.6, 5.8, -7.6, 7.8):
         ty = min(max(hy + dy, 1.2), D - 1.2)
-        if any(b - 1.0 < ty < b + 2.6 for b in (16.2, 46.2)):
+        if any(b - 1.0 < ty < b + 3.0 for b, _n in BEAMS):
             continue
         if any(abs(tx - x) < 2.8 and abs(ty - y) < 1.9 for x, y in TAGS):
             continue
@@ -1252,24 +1303,24 @@ CAMS = {}
 
 def build_cameras_lights():
     c = coll("Cameras")
-    CAMS["01_overview"] = (camera("Cam_01_overview", (135, -75, 95), (46, 27, 0), 35), F_END)
+    CAMS["01_overview"] = (camera("Cam_01_overview", (148, -80, 100), (53, 28, -2), 35), F_END)
     CAMS["02_kitchen"] = (camera("Cam_02_kitchen", (32, 30, 42), (70, 10, 4), 24), F_END)
     CAMS["03_bedroom"] = (camera("Cam_03_bedroom", (62, 36, 44), (16, 51, 2), 24), F_END)
     CAMS["04_wires"] = (camera("Cam_04_wires_transparent_floor", (55, -60, 105), (55, 33, -2), 32), F_WIRES_HOLD)
-    CAMS["05_hub"] = (camera("Cam_05_hub", (128, 8, 32), (93, 31, -1), 45), F_END)
+    CAMS["05_hub"] = (camera("Cam_05_hub", (132, 0, 30), (97, 30, -4), 45), F_END)
     # top-down map of the cables (rendered with the furniture hidden, floor transparent)
     top = bpy.data.cameras.new("Cam_06_cables_top")
     top.type = "ORTHO"
-    top.ortho_scale = 1.12
+    top.ortho_scale = 1.22
     top.clip_end = 50
     top_ob = bpy.data.objects.new("Cam_06_cables_top", top)
     c.objects.link(top_ob)
-    top_ob.location = Vector((51.5, 30, 150)) * CM
+    top_ob.location = Vector((55, 30, 150)) * CM
     CAMS["06_cables_top"] = (top_ob, F_WIRES_HOLD)
     # orbiting camera for the assembly animation
     # high (~54 deg) and close enough to look over the 25 cm walls into the rooms and onto the cables
-    pivot = empty("Cam_anim_orbit", Vector((54, 30, 0)) * CM, c, size=0.05)
-    cam = camera("Cam_anim", (54 + 68, 30 - 58, 125), (54, 30, -1), 26)
+    pivot = empty("Cam_anim_orbit", Vector((56, 30, 0)) * CM, c, size=0.05)
+    cam = camera("Cam_anim", (56 + 68, 30 - 58, 125), (56, 30, -2), 24)
     cam.parent = pivot
     cam.location = Vector((68, -58, 125)) * CM
     edit = bpy.context.preferences.edit
@@ -1308,7 +1359,7 @@ def build_cameras_lights():
         bg.inputs["Color"].default_value = (0.62, 0.68, 0.78, 1.0)
         bg.inputs["Strength"].default_value = 0.7
     # a large table under the mockup
-    box("Table_top", -15, -15, -5.5, 135, 90, 2.0, mat("table", (0.42, 0.40, 0.38), 0.6), ROOT, coll("Environment"))
+    box("Table_top", -15, -15, TABLE_Z - 2.0, 140, 90, 2.0, mat("table", (0.42, 0.40, 0.38), 0.6), ROOT, coll("Environment"))
 
 
 def setup_viewport():
@@ -1330,7 +1381,7 @@ def setup_viewport():
                 sp.clip_start = 0.001
                 r3d = sp.region_3d
                 r3d.view_perspective = "PERSP"
-                r3d.view_location = Vector((50, 30, 2)) * CM
+                r3d.view_location = Vector((55, 30, 0)) * CM
                 r3d.view_distance = 1.45
                 r3d.view_rotation = Euler((math.radians(55), 0, math.radians(35))).to_quaternion()
 
@@ -1396,14 +1447,14 @@ def render_stills():
 
 # orthographic views (x-ray): name -> (camera location cm, rotation deg, ortho scale m, resolution)
 VIEWS = {
-    "top":    ((51, 30, 200), (0, 0, 0), 1.16, (2400, 1500)),
-    "bottom": ((51, 30, -200), (180, 0, 0), 1.16, (2400, 1500)),
-    "south":  ((51, -200, 9), (90, 0, 0), 1.16, (2400, 900)),
-    "north":  ((51, 260, 9), (90, 0, 180), 1.16, (2400, 900)),
-    "east":   ((300, 30, 9), (90, 0, 90), 0.74, (2000, 1100)),
-    "west":   ((-200, 30, 9), (90, 0, -90), 0.74, (2000, 1100)),
-    "iso_se": (None, (58, 0, 40), 1.42, (2400, 1500)),
-    "iso_nw": (None, (58, 0, 220), 1.42, (2400, 1500)),
+    "top":    ((55, 30, 200), (0, 0, 0), 1.22, (2400, 1500)),
+    "bottom": ((55, 30, -200), (180, 0, 0), 1.22, (2400, 1500)),
+    "south":  ((55, -200, 10), (90, 0, 0), 1.22, (2400, 900)),
+    "north":  ((55, 260, 10), (90, 0, 180), 1.22, (2400, 900)),
+    "east":   ((300, 30, 10), (90, 0, 90), 0.74, (2000, 1100)),
+    "west":   ((-200, 30, 10), (90, 0, -90), 0.74, (2000, 1100)),
+    "iso_se": (None, (58, 0, 40), 1.52, (2400, 1500)),
+    "iso_nw": (None, (58, 0, 220), 1.52, (2400, 1500)),
 }
 GHOST_MATS = {"foam_white": "wall", "floor": "floor", "base_board": "base", "glass": "wall", "door_leaf": "wall"}
 
@@ -1428,10 +1479,14 @@ def ghost_house():
                 ob.visible_shadow = False
 
 
-def render_views():
+VIEW_CAM = []
+
+
+def view_setup():
+    """Shared x-ray setup for --views and --rooms: ghost house, flat light background, one ortho camera, JPG."""
+    if VIEW_CAM:
+        return VIEW_CAM[0]
     sc = bpy.context.scene
-    out = os.path.join(MOCKUP_DIR, "renders", "views")
-    os.makedirs(out, exist_ok=True)
     sc.frame_set(F_END)
     ghost_house()
     sc.cycles.transparent_max_bounces = 64
@@ -1457,19 +1512,95 @@ def render_views():
     sc.camera = cam
     sc.render.image_settings.file_format = "JPEG"
     sc.render.image_settings.quality = 92
-    centre = Vector((51, 30, 6))
+    VIEW_CAM.append(cam)
+    return cam
+
+
+def shoot(path, loc, rot, scale, res):
+    sc = bpy.context.scene
+    cam = view_setup()
+    cam.location = Vector(loc) * CM
+    cam.rotation_euler = Euler([math.radians(r) for r in rot])
+    cam.data.ortho_scale = scale
+    sc.render.resolution_x, sc.render.resolution_y = res
+    sc.render.filepath = path
+    print("[mockup] rendering", path)
+    bpy.ops.render.render(write_still=True)
+
+
+def render_views():
+    out = os.path.join(MOCKUP_DIR, "renders", "views")
+    os.makedirs(out, exist_ok=True)
+    centre = Vector((55, 30, 6))
     for name, (loc, rot, scale, res) in VIEWS.items():
-        e = Euler([math.radians(r) for r in rot])
         if loc is None:                                  # isometric: back off along the view direction
-            back = e.to_matrix() @ Vector((0, 0, 1))
+            back = Euler([math.radians(r) for r in rot]).to_matrix() @ Vector((0, 0, 1))
             loc = centre + back * 250
-        cam.location = Vector(loc) * CM
-        cam.rotation_euler = e
-        cam_d.ortho_scale = scale
-        sc.render.resolution_x, sc.render.resolution_y = res
-        sc.render.filepath = os.path.join(out, f"{name}.jpg")
-        print("[mockup] rendering", sc.render.filepath)
-        bpy.ops.render.render(write_still=True)
+        shoot(os.path.join(out, f"{name}.jpg"), loc, rot, scale, res)
+
+
+# per-room views: (file name, direction the camera looks FROM, rotation deg)
+ROOM_VIEWS = [("top", (0, 0, 1), (0, 0, 0)), ("bottom", (0, 0, -1), (180, 0, 0)),
+              ("front_south", (0, -1, 0), (90, 0, 0)), ("back_north", (0, 1, 0), (90, 0, 180)),
+              ("right_east", (1, 0, 0), (90, 0, 90)), ("left_west", (-1, 0, 0), (90, 0, -90))]
+
+
+def _tree(ob):
+    return [ob, *ob.children_recursive]
+
+
+def room_objects():
+    """Per room: the part / cable / floor-tag / furniture objects that belong to it (hub parts belong to all)."""
+    by_id = {k["id"]: k["r"] for k in COMP}
+    out = {}
+    for ob in bpy.data.objects:
+        n = ob.name
+        room = None
+        for pre in ("Part_", "Cable_", "Label_floor_"):
+            if n.startswith(pre) and n[len(pre):len(pre) + 2].isdigit():
+                room = by_id.get(int(n[len(pre):len(pre) + 2]))
+        if n.startswith("Furniture_"):
+            room = n.split("_")[1]
+        if room and room != "hub":
+            out.setdefault(room, []).append(ob)
+    return out
+
+
+def render_rooms():
+    """Six orthographic x-ray views per room, close-up, only that room's parts, cables, tags and furniture."""
+    groups = room_objects()
+    hubs = [COLL[n] for n in ("Hub", "Wires/Hub cables") if n in COLL]
+    for hub in hubs:                                      # the hub would sit in front of / behind the room in side views
+        hub.hide_render = True
+    zlo, zhi, m = TABLE_Z - 0.5, H + T + 0.5, 4.0
+    for r in ROOMS:
+        out = os.path.join(MOCKUP_DIR, "renders", "rooms", r["id"])
+        os.makedirs(out, exist_ok=True)
+        for room, obs in groups.items():                # show this room, hide the others
+            for ob in obs:
+                for o in _tree(ob):
+                    o.hide_render = room != r["id"]
+        x0, x1, y0, y1 = r["x"] - m, r["x"] + r["w"] + m, r["y"] - m, r["y"] + r["d"] + m
+        c = Vector(((x0 + x1) / 2, (y0 + y1) / 2, (zlo + zhi) / 2))
+        for name, d, rot in ROOM_VIEWS:
+            if d[2]:
+                sw, sh = x1 - x0, y1 - y0
+            elif d[1]:
+                sw, sh = x1 - x0, zhi - zlo + 2 * m
+            else:
+                sw, sh = y1 - y0, zhi - zlo + 2 * m
+            if sw >= sh:
+                res, scale = (2400, max(600, round(2400 * sh / sw))), sw
+            else:
+                res, scale = (max(600, round(1800 * sw / sh)), 1800), sh
+            loc = c + Vector(d) * 200
+            shoot(os.path.join(out, f"{name}.jpg"), loc, rot, scale * CM, res)
+    for obs in groups.values():
+        for ob in obs:
+            for o in _tree(ob):
+                o.hide_render = False
+    for hub in hubs:
+        hub.hide_render = False
 
 
 def render_anim(path, frames=None):
@@ -1534,6 +1665,8 @@ def main():
         render_anim(o["anim"], o.get("frames"))
     if o.get("views"):                           # last: it swaps the house materials for ghost ones
         render_views()
+    if o.get("rooms"):
+        render_rooms()
 
 
 main()
