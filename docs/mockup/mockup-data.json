@@ -348,7 +348,7 @@
   },
   {
    "id": 3,
-   "p": "BH1750 (0x23)",
+   "p": "TSL2561 (0x39)",
    "r": "living",
    "node": "living",
    "x": 18,
@@ -392,7 +392,7 @@
   },
   {
    "id": 7,
-   "p": "Buttons: living light / fan / kitchen light",
+   "p": "Toggle switches: living light / fan / kitchen light",
    "r": "living",
    "node": "living",
    "x": 33,
@@ -425,7 +425,7 @@
   },
   {
    "id": 10,
-   "p": "TSL2561 (0x39)",
+   "p": "BH1750 (0x23)",
    "r": "bedroom",
    "node": "bedroom",
    "x": 24,
@@ -458,7 +458,7 @@
   },
   {
    "id": 13,
-   "p": "Buttons: bedroom light / fan",
+   "p": "Toggle switches: bedroom light / fan",
    "r": "bedroom",
    "node": "bedroom",
    "x": 42.5,
@@ -469,14 +469,14 @@
   },
   {
    "id": 14,
-   "p": "FC-51 bathroom door",
+   "p": "FC-51 bathroom motion (door)",
    "r": "bathroom",
    "node": "bedroom",
    "x": 60.5,
    "y": 35,
    "z": 3,
    "st": "have",
-   "note": "door frame, looks across 8 cm"
+   "note": "door frame, looks across 8 cm; GPIO34"
   },
   {
    "id": 15,
@@ -502,7 +502,7 @@
   },
   {
    "id": 17,
-   "p": "Button: bathroom light",
+   "p": "Toggle switch: bathroom light",
    "r": "living",
    "node": "bedroom",
    "x": 69,
@@ -513,6 +513,39 @@
   },
   {
    "id": 18,
+   "p": "FC-51 kitchen motion",
+   "r": "living",
+   "node": "living",
+   "x": 56,
+   "y": 33,
+   "z": 12,
+   "st": "have",
+   "note": "inner wall between the two doors; GPIO34 (suggested spot)"
+  },
+  {
+   "id": 19,
+   "p": "FC-51 living motion",
+   "r": "living",
+   "node": "living",
+   "x": 1.6,
+   "y": 21,
+   "z": 15,
+   "st": "have",
+   "note": "beside the radar; GPIO18 (suggested spot)"
+  },
+  {
+   "id": 20,
+   "p": "FC-51 bedroom motion",
+   "r": "bedroom",
+   "node": "bedroom",
+   "x": 1.6,
+   "y": 51,
+   "z": 15,
+   "st": "have",
+   "note": "beside the radar; GPIO18 (suggested spot)"
+  },
+  {
+   "id": 22,
    "p": "Door lock · SG90",
    "r": "living",
    "node": "door",
@@ -523,7 +556,7 @@
    "note": "4th SG90, inside the main door"
   },
   {
-   "id": 19,
+   "id": 23,
    "p": "R503 + keypad 4×4",
    "r": "living",
    "node": "door",
@@ -534,7 +567,7 @@
    "note": "outside, south wall"
   },
   {
-   "id": 20,
+   "id": 24,
    "p": "FC-51 door open",
    "r": "living",
    "node": "door",
@@ -545,7 +578,7 @@
    "note": "door frame"
   },
   {
-   "id": 21,
+   "id": 25,
    "p": "Exit button + buzzer",
    "r": "living",
    "node": "door",
@@ -556,7 +589,7 @@
    "note": "inside"
   },
   {
-   "id": 22,
+   "id": 26,
    "p": "Raspberry Pi 5 + 27W",
    "r": "hub",
    "node": "hub",
@@ -567,7 +600,7 @@
    "note": "the hub"
   },
   {
-   "id": 23,
+   "id": 27,
    "p": "Router",
    "r": "hub",
    "node": "hub",
@@ -578,7 +611,7 @@
    "note": "own 2.4 GHz network"
   },
   {
-   "id": 24,
+   "id": 28,
    "p": "ESP32 living node",
    "r": "hub",
    "node": "living",
@@ -586,10 +619,10 @@
    "y": 30,
    "z": 0,
    "st": "have",
-   "note": "on its expansion board"
+   "note": "on two breadboards (no expansion board)"
   },
   {
-   "id": 25,
+   "id": 29,
    "p": "ESP32 bedroom node",
    "r": "hub",
    "node": "bedroom",
@@ -597,10 +630,10 @@
    "y": 30,
    "z": 0,
    "st": "have",
-   "note": "on its expansion board"
+   "note": "on two breadboards (no expansion board)"
   },
   {
-   "id": 26,
+   "id": 30,
    "p": "ESP32 door node",
    "r": "hub",
    "node": "door",
@@ -611,15 +644,15 @@
    "note": "3rd ESP32"
   },
   {
-   "id": 27,
-   "p": "5V 2A supply + capacitor + 3× INA226",
+   "id": 31,
+   "p": "5V 2A supply + capacitor + 4× INA226",
    "r": "hub",
    "node": "hub",
    "x": 102,
    "y": 21,
    "z": 0,
    "st": "have",
-   "note": "common GND"
+   "note": "common GND; main meter INA226 0x44 (R010) to buy"
   }
  ],
  "HUB": {
@@ -1443,17 +1476,17 @@
    "lane": 8,
    "pts": [
     [
-     44,
-     1.6,
-     10
+     56,
+     33,
+     12
     ],
     [
-     44,
-     1.6,
+     56,
+     33,
      -2.7
     ],
     [
-     44,
+     56,
      32.26,
      -2.7
     ],
@@ -1479,7 +1512,7 @@
     ],
     [
      90,
-     24,
+     33,
      -2.7
     ]
    ]
@@ -1487,6 +1520,144 @@
   {
    "id": 19,
    "lane": 0,
+   "pts": [
+    [
+     1.6,
+     21,
+     15
+    ],
+    [
+     1.6,
+     21,
+     -2.7
+    ],
+    [
+     1.6,
+     30.5,
+     -2.7
+    ],
+    [
+     78.5,
+     30.5,
+     -2.7
+    ],
+    [
+     78.5,
+     31,
+     -2.7
+    ],
+    [
+     85,
+     31,
+     -2.7
+    ],
+    [
+     90,
+     31,
+     -2.7
+    ],
+    [
+     90,
+     33,
+     -2.7
+    ]
+   ]
+  },
+  {
+   "id": 20,
+   "lane": 1,
+   "pts": [
+    [
+     1.6,
+     51,
+     15
+    ],
+    [
+     1.6,
+     51,
+     -2.7
+    ],
+    [
+     1.6,
+     37.22,
+     -2.7
+    ],
+    [
+     78.4,
+     37.22,
+     -2.7
+    ],
+    [
+     78.4,
+     31.12,
+     -2.7
+    ],
+    [
+     85,
+     31.12,
+     -2.7
+    ],
+    [
+     102,
+     31.12,
+     -2.7
+    ],
+    [
+     102,
+     33,
+     -2.7
+    ]
+   ]
+  },
+  {
+   "id": 22,
+   "lane": 2,
+   "pts": [
+    [
+     44,
+     1.6,
+     10
+    ],
+    [
+     44,
+     1.6,
+     -2.7
+    ],
+    [
+     44,
+     30.94,
+     -2.7
+    ],
+    [
+     78.3,
+     30.94,
+     -2.7
+    ],
+    [
+     78.3,
+     31.24,
+     -2.7
+    ],
+    [
+     85,
+     31.24,
+     -2.7
+    ],
+    [
+     90,
+     31.24,
+     -2.7
+    ],
+    [
+     90,
+     24,
+     -2.7
+    ]
+   ]
+  },
+  {
+   "id": 23,
+   "lane": 3,
    "pts": [
     [
      47,
@@ -1500,27 +1671,27 @@
     ],
     [
      47,
-     30.5,
+     31.16,
      -2.7
     ],
     [
-     78.5,
-     30.5,
+     78.2,
+     31.16,
      -2.7
     ],
     [
-     78.5,
-     31,
+     78.2,
+     31.36,
      -2.7
     ],
     [
      85,
-     31,
+     31.36,
      -2.7
     ],
     [
      90,
-     31,
+     31.36,
      -2.7
     ],
     [
@@ -1531,8 +1702,8 @@
    ]
   },
   {
-   "id": 20,
-   "lane": 1,
+   "id": 24,
+   "lane": 4,
    "pts": [
     [
      36.6,
@@ -1546,27 +1717,27 @@
     ],
     [
      36.6,
-     30.72,
+     31.38,
      -2.7
     ],
     [
-     78.4,
-     30.72,
+     78.1,
+     31.38,
      -2.7
     ],
     [
-     78.4,
-     31.12,
+     78.1,
+     31.48,
      -2.7
     ],
     [
      85,
-     31.12,
+     31.48,
      -2.7
     ],
     [
      90,
-     31.12,
+     31.48,
      -2.7
     ],
     [
@@ -1577,8 +1748,8 @@
    ]
   },
   {
-   "id": 21,
-   "lane": 2,
+   "id": 25,
+   "lane": 5,
    "pts": [
     [
      46,
@@ -1592,27 +1763,27 @@
     ],
     [
      46,
-     30.94,
+     31.6,
      -2.7
     ],
     [
-     78.3,
-     30.94,
+     78,
+     31.6,
      -2.7
     ],
     [
-     78.3,
-     31.24,
+     78,
+     31.6,
      -2.7
     ],
     [
      85,
-     31.24,
+     31.6,
      -2.7
     ],
     [
      90,
-     31.24,
+     31.6,
      -2.7
     ],
     [

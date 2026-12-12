@@ -245,31 +245,34 @@ const FURN = [
 const COMP = [
   { id: 1,  p: "LD2410C radar",           r: "living",   node: "living",  x: 1.6,  y: 17,  z: 15, st: "have",    note: "west wall, faces east: living + kitchen" },
   { id: 2,  p: "DHT11",                   r: "living",   node: "living",  x: 30,   y: 33,  z: 12, st: "have",   note: "inner wall, away from window and fan" },
-  { id: 3,  p: "BH1750 (0x23)",           r: "living",   node: "living",  x: 18,   y: 33,  z: 18, st: "have",   note: "faces the south windows; serves living + kitchen" },
+  { id: 3,  p: "TSL2561 (0x39)",          r: "living",   node: "living",  x: 18,   y: 33,  z: 18, st: "have",   note: "faces the south windows; serves living + kitchen" },
   { id: 4,  p: "LED light (living)",      r: "living",   node: "living",  x: 20,   y: 17,  z: 24, st: "have",    note: "front beam (80 × 2)" },
   { id: 5,  p: "LED light (kitchen)",     r: "living",   node: "living",  x: 65,   y: 17,  z: 24, st: "have",    note: "front beam (80 × 2)" },
   { id: 6,  p: "Fan · SG90 servo",        r: "living",   node: "living",  x: 4,    y: 30,  z: 14, st: "have",    note: "corner bracket; INA226 0x40 in the hub" },
-  { id: 7,  p: "Buttons: living light / fan / kitchen light", r: "living", node: "living", x: 33, y: 1.6, z: 8, st: "have", note: "beside the main door" },
+  { id: 7,  p: "Toggle switches: living light / fan / kitchen light", r: "living", node: "living", x: 33, y: 1.6, z: 8, st: "have", note: "beside the main door" },
   { id: 8,  p: "LD2410C radar",           r: "bedroom",  node: "bedroom", x: 1.6,  y: 47,  z: 15, st: "have",    note: "west wall, faces east" },
   { id: 9,  p: "DHT11",                   r: "bedroom",  node: "bedroom", x: 55,   y: 47,  z: 12, st: "have",    note: "inner wall" },
-  { id: 10, p: "TSL2561 (0x39)",          r: "bedroom",  node: "bedroom", x: 24,   y: 35,  z: 18, st: "have",   note: "faces the north window" },
+  { id: 10, p: "BH1750 (0x23)",           r: "bedroom",  node: "bedroom", x: 24,   y: 35,  z: 18, st: "have",   note: "faces the north window" },
   { id: 11, p: "LED light",               r: "bedroom",  node: "bedroom", x: 28,   y: 47,  z: 24, st: "have",    note: "back beam (80 × 2)" },
   { id: 12, p: "Fan · SG90 servo",        r: "bedroom",  node: "bedroom", x: 52,   y: 37,  z: 14, st: "have",    note: "bracket; INA226 0x40 in the hub" },
-  { id: 13, p: "Buttons: bedroom light / fan", r: "bedroom", node: "bedroom", x: 42.5, y: 35, z: 8, st: "have", note: "beside the door" },
-  { id: 14, p: "FC-51 bathroom door",     r: "bathroom", node: "bedroom", x: 60.5, y: 35, z: 3, st: "have",    note: "door frame, looks across 8 cm" },
+  { id: 13, p: "Toggle switches: bedroom light / fan", r: "bedroom", node: "bedroom", x: 42.5, y: 35, z: 8, st: "have", note: "beside the door" },
+  { id: 14, p: "FC-51 bathroom motion (door)", r: "bathroom", node: "bedroom", x: 60.5, y: 35, z: 3, st: "have", note: "door frame, looks across 8 cm; GPIO34" },
   { id: 15, p: "LED light",               r: "bathroom", node: "bedroom", x: 68,   y: 47,  z: 24, st: "have",    note: "back beam; windowless" },
   { id: 16, p: "Washer · SG90 servo",     r: "bathroom", node: "bedroom", x: 60,   y: 44,  z: 0,  st: "have",    note: "6×6×8 box; INA226 0x41 in the hub" },
-  { id: 17, p: "Button: bathroom light",  r: "living",   node: "bedroom", x: 69,   y: 33, z: 8, st: "have",    note: "outside the bathroom door" },
-  { id: 18, p: "Door lock · SG90",        r: "living",   node: "door",    x: 44,   y: 1.6, z: 10, st: "planned", note: "4th SG90, inside the main door" },
-  { id: 19, p: "R503 + keypad 4×4",       r: "living",   node: "door",    x: 47,   y: -0.4, z: 12, st: "planned", note: "outside, south wall" },
-  { id: 20, p: "FC-51 door open",         r: "living",   node: "door",    x: 36.6, y: 1.6, z: 3, st: "planned",  note: "door frame" },
-  { id: 21, p: "Exit button + buzzer",    r: "living",   node: "door",    x: 46,   y: 1.6, z: 8,  st: "planned", note: "inside" },
-  { id: 22, p: "Raspberry Pi 5 + 27W",    r: "hub",      node: "hub",     x: 90,   y: 39,  z: 0,  st: "have",    note: "the hub" },
-  { id: 23, p: "Router",                  r: "hub",      node: "hub",     x: 102,  y: 39,  z: 0,  st: "have",    note: "own 2.4 GHz network" },
-  { id: 24, p: "ESP32 living node",       r: "hub",      node: "living",  x: 90,   y: 30,  z: 0,  st: "have",    note: "on its expansion board" },
-  { id: 25, p: "ESP32 bedroom node",      r: "hub",      node: "bedroom", x: 102,  y: 30,  z: 0,  st: "have",    note: "on its expansion board" },
-  { id: 26, p: "ESP32 door node",         r: "hub",      node: "door",    x: 90,   y: 21,  z: 0,  st: "planned", note: "3rd ESP32" },
-  { id: 27, p: "5V 2A supply + capacitor + 3× INA226", r: "hub", node: "hub", x: 102, y: 21, z: 0, st: "have", note: "common GND" },
+  { id: 17, p: "Toggle switch: bathroom light", r: "living", node: "bedroom", x: 69, y: 33, z: 8, st: "have", note: "outside the bathroom door" },
+  { id: 18, p: "FC-51 kitchen motion",    r: "living",   node: "living",  x: 56,   y: 33,  z: 12, st: "have",    note: "inner wall between the two doors; GPIO34 (suggested spot)" },
+  { id: 19, p: "FC-51 living motion",     r: "living",   node: "living",  x: 1.6,  y: 21,  z: 15, st: "have",    note: "beside the radar; GPIO18 (suggested spot)" },
+  { id: 20, p: "FC-51 bedroom motion",    r: "bedroom",  node: "bedroom", x: 1.6,  y: 51,  z: 15, st: "have",    note: "beside the radar; GPIO18 (suggested spot)" },
+  { id: 22, p: "Door lock · SG90",        r: "living",   node: "door",    x: 44,   y: 1.6, z: 10, st: "planned", note: "4th SG90, inside the main door" },
+  { id: 23, p: "R503 + keypad 4×4",       r: "living",   node: "door",    x: 47,   y: -0.4, z: 12, st: "planned", note: "outside, south wall" },
+  { id: 24, p: "FC-51 door open",         r: "living",   node: "door",    x: 36.6, y: 1.6, z: 3, st: "planned",  note: "door frame" },
+  { id: 25, p: "Exit button + buzzer",    r: "living",   node: "door",    x: 46,   y: 1.6, z: 8,  st: "planned", note: "inside" },
+  { id: 26, p: "Raspberry Pi 5 + 27W",    r: "hub",      node: "hub",     x: 90,   y: 39,  z: 0,  st: "have",    note: "the hub" },
+  { id: 27, p: "Router",                  r: "hub",      node: "hub",     x: 102,  y: 39,  z: 0,  st: "have",    note: "own 2.4 GHz network" },
+  { id: 28, p: "ESP32 living node",       r: "hub",      node: "living",  x: 90,   y: 30,  z: 0,  st: "have",    note: "on two breadboards (no expansion board)" },
+  { id: 29, p: "ESP32 bedroom node",      r: "hub",      node: "bedroom", x: 102,  y: 30,  z: 0,  st: "have",    note: "on two breadboards (no expansion board)" },
+  { id: 30, p: "ESP32 door node",         r: "hub",      node: "door",    x: 90,   y: 21,  z: 0,  st: "planned", note: "3rd ESP32" },
+  { id: 31, p: "5V 2A supply + capacitor + 4× INA226", r: "hub", node: "hub", x: 102, y: 21, z: 0, st: "have", note: "common GND; main meter INA226 0x44 (R010) to buy" },
 ];
 const NODE_LABEL = { living: "Living node (ESP32 #1)", bedroom: "Bedroom node (ESP32 #2)", door: "Door node (later)", hub: "Hub (Pi, router, power)" };
 const EXT = HUB.x + HUB.w - W + 2;   // the plan also shows the hub area east of the house
@@ -567,7 +570,7 @@ function part(k, C, hw) {
     if (p.includes("lock")) g.add(box(x - 0.3, y - 2, z, 0.6, 2, 0.4, C.metal, ghost));
   } else if (p.includes("fc-51")) {
     g = group(box(x - 0.7, y - 0.5, z - 0.4, 1.4, 1, 0.8, C.pcbBlue, ghost), cyl(x - 0.3, y + 0.5, z, 0.2, 0.4, C.white, ghost, "y"), cyl(x + 0.3, y + 0.5, z, 0.2, 0.4, C.dark, ghost, "y"));
-  } else if (p.includes("button")) {
+  } else if (p.includes("button") || p.includes("switch")) {
     g = group(box(x - 1.2, y - 0.3, z - 1.2, 2.4, 0.6, 2.4, C.white, ghost), cyl(x - 0.5, y, z, 0.35, 0.6, nodeCol, ghost, "y"), cyl(x + 0.5, y, z, 0.35, 0.6, nodeCol, ghost, "y"));
   } else if (p.includes("r503")) {
     g = group(box(x - 1.5, y - 0.4, z - 2.5, 3, 0.4, 5, C.dark, ghost), cyl(x, y - 0.5, z + 1.2, 0.6, 0.2, C.capBlue, ghost, "y"));
