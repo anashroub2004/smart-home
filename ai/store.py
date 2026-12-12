@@ -12,6 +12,7 @@ Table `readings(ts INTEGER unix seconds, key TEXT, value REAL)` — written by t
     ai_miss/<id>                              1 from an AI switch-on that nobody needed, 0 when it ended
     mode/away                                 1 while the Away scene / vacation is on, 0 otherwise
     door/entry                                1 when someone came in through the front door
+    hub/power                                 the main meter: watts of the whole house (INA226 0x44)
 
 Writing on change + a heartbeat every 15 minutes is enough: the slot builder forward-fills.
 Table `meta(key, value)` records e.g. `synth_until` (simulated history ends here).

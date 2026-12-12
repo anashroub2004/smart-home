@@ -264,7 +264,11 @@ void loop() {
   Serial.printf(" | %s FC-51 %s, %s", ROOM1, blocked(motion1) ? "BLOCKED" : "clear", motion1.on ? "MOTION" : "no motion");
   if (HAS_DOOR_FC51) Serial.printf(" | %s FC-51 %s, %s", ROOM2, blocked(motion2) ? "BLOCKED" : "clear", motion2.on ? "MOTION" : "no motion");
   Serial.println();
-  for (int i = 0; i < INA_N; i++) inaWatts(INA_ADDR[i], INA_SHUNT[i], true, INA_NAME[i]);
+  float mainW = NAN;
+  for (int i = 0; i < INA_N; i++) {
+    float w = inaWatts(INA_ADDR[i], INA_SHUNT[i], true, INA_NAME[i]);
+    if (INA_ADDR[i] == 0x44) mainW = w;
+  }
 
 #if USE_MQTT
   String r1 = String("home/") + ROOM1 + "/";
@@ -273,5 +277,8 @@ void loop() {
   if (ldAlive) pub(r1 + "mmwave", ldState ? "1" : "0");                       // radar: someone there, even still
   pub(r1 + "pir", ((ldAlive && (ldState & 1)) || motion1.on) ? "1" : "0");       // radar "moving" OR the FC-51
   if (HAS_DOOR_FC51) pub(String("home/") + ROOM2 + "/pir", motion2.on ? "1" : "0");
+  // the main meter (docs/contract.md): not retained, the Pi falls back to its estimate when it goes quiet
+  if (!isnan(mainW) && mqtt.connected())
+    mqtt.publish("home/hub/power", (String("{\"w\":") + String(max(0.0f, mainW), 2) + "}").c_str(), false);
 #endif
 }
