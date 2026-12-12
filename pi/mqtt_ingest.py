@@ -56,7 +56,6 @@ CONFIG_EVERY_S = 30.0     # /config is re-read (a device added in the app)
 HOLD_CHECK_S = 5.0        # how often PIR-only rooms are checked for "no motion for pir_hold_s"
 SNAPSHOT_S = 60.0         # every minute all values go to the Recorder too (it writes its 15-min heartbeat)
 ENERGY_S = 2.0            # the energy counter adds watts x time this often (real seconds)
-BASE_W = 6.8              # the Pi + the 3 nodes + their sensors (no INA226 on them; the simulator's figure)
 
 PRINT_LOCK = threading.Lock()
 
@@ -80,6 +79,7 @@ class Ingest(house_state.Listener):
         self.house = house_state.HouseState(config, self, self.clock)
         self.out = Outbox(con, writer, self.clock)              # History lines + summaries wait here offline
         self.down = False                                       # /home_state could not be written last time
+        self.measured = False                                   # power_w comes from the main meter now
         # energy today, Wh per device + "_base". Counting starts at once (with --sim-clock once hub/clock has
         # arrived); what /energy_daily already has for today is added when Firebase can be read ("synced"),
         # so a restart without the internet never writes a smaller total over the real one
@@ -166,6 +166,10 @@ class Ingest(house_state.Listener):
     def power_changed(self, dev):
         self.dirty.update((f"devices/{dev}", "power_w"))
 
+    def hub_power(self, w):
+        self.measured = True
+        self.dirty.add("power_w")
+
     def config_ack(self, node, version):
         self.dirty.add(f"nodes/{node}")
         say(f"node {node}", f"runs config v{version}")
@@ -196,9 +200,9 @@ class Ingest(house_state.Listener):
             rid = self.house.dev_room[dev]
             room = self.config["rooms"][rid]
             what = "turned on" if st["v"] else "turned off"
-            self.out.log_event("device", "manual", f"{self.label(dev)} {what}", "button", "Button", device=dev,
-                             room=rid, node=room.get("node"), by_label="Someone at home (button)",
-                             short=f"Wall button in the {room['name'].lower()}", tags=["manual"],
+            self.out.log_event("device", "manual", f"{self.label(dev)} {what}", "button", "Switch", device=dev,
+                             room=rid, node=room.get("node"), by_label="Someone at home (switch)",
+                             short=f"Wall switch in the {room['name'].lower()}", tags=["manual"],
                              from_={k: v for k, v in before.items() if v is not None},
                              to={k: st.get(k) for k in ("v", "level", "mode") if st.get(k) is not None})
             say(f"button {dev}", what)
@@ -207,6 +211,9 @@ class Ingest(house_state.Listener):
     def check_holds(self):
         with self.lock:
             self.house.check_holds()
+            if self.measured and not self.house.power()[2]:      # the main meter went silent: the estimate again
+                self.measured = False
+                self.dirty.add("power_w")
 
     def snapshot(self):
         """All current values once a minute: the Recorder decides what is new (its 15-min heartbeat)."""
@@ -228,8 +235,7 @@ class Ingest(house_state.Listener):
                 elif path.startswith("devices/"):
                     parts[path] = dict(h.devices[path.split("/", 1)[1]])
             if "power_w" in dirty or any(p.startswith("devices/") for p in dirty):
-                parts["power_w"] = round(BASE_W + sum(st.get("watts") or 0 for st in h.devices.values()), 2)
-                parts["base_w"] = BASE_W
+                parts["power_w"], parts["base_w"], _ = h.power()       # the main meter, else the estimate
             nodes = {p.split("/", 1)[1]: dict(h.nodes[p.split("/", 1)[1]]) for p in dirty if p.startswith("nodes/")}
         try:
             if parts:
@@ -266,7 +272,7 @@ class Ingest(house_state.Listener):
             for dev, st in self.house.devices.items():
                 if st.get("watts"):
                     self.energy[dev] = self.energy.get(dev, 0.0) + st["watts"] * dt / 3600
-            self.energy["_base"] = self.energy.get("_base", 0.0) + BASE_W * dt / 3600
+            self.energy["_base"] = self.energy.get("_base", 0.0) + self.house.power()[1] * dt / 3600
 
     def each_minute(self):
         """Once per house minute: /summaries/{room}/{day}/{HH:MM} (the room's day for the app's charts, through

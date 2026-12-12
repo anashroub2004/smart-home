@@ -83,6 +83,8 @@ def self_off(con, slots, specs, now_ts, days=None):
     for dev, spec in specs.items():
         if spec.kind != "light" or not spec.occ or spec.occ not in slots or spec.state not in slots:
             continue
+        if not any(k.endswith("/mmwave") for k in spec.presence_keys):
+            continue        # "lying down to rest" needs a radar; a motion sensor's hold (kitchen) only looks like it
         raw = pd.read_sql("SELECT ts FROM readings WHERE key = ? AND ts >= ? AND ts <= ?", con,
                           params=(f"override/{dev}", since, int(now_ts)))
         pir = next((k for k in spec.presence_keys if k.endswith("/pir")), None)

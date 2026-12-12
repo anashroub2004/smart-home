@@ -1,5 +1,8 @@
 # esp_a_test — ESP-A (node `bedroom`) bring-up sketch
 
+> **Superseded (2026-12-07) by `firmware/node_test/`**, which uses the final pin map from `docs/seed.json`.
+> The pins below are NOT the final ones — do not wire the mockup from this file.
+
 Arduino IDE, board **ESP32 Dev Module**, Serial Monitor 115200.
 Libraries: PubSubClient, DHT sensor library (Adafruit) + Adafruit Unified Sensor, ESP32Servo.
 

@@ -195,6 +195,8 @@ def upgrade_config(config, seed_cfg, retired=()):
                 cur[k] = list(r[k])
         if r.get("windowless") and "windowless" not in cur:
             cur["windowless"] = True
+        if "pir_hold_s" in r and "pir_hold_s" not in cur:      # seed 4: the kitchen's FC-51 holds longer
+            cur["pir_hold_s"] = r["pir_hold_s"]
         devs = cur.get("devices") or {}
         for did, d in (r.get("devices") or {}).items():
             if did in devs:                                    # same device, maybe new parts (servo, LED, INA)
@@ -1074,9 +1076,9 @@ class House:
         if dev not in self.dev_cfg or not self.writable(dev):
             return
         on = not self.devices[dev]["v"]
-        self.set_device(dev, int(on), self.mid_level(dev) if on else None, source="button", src_label="Button",
-                        group="manual", by_label="Someone at home (button)",
-                        short=f"Wall button in the {self.room_name(self.dev_room[dev]).lower()}",
+        self.set_device(dev, int(on), self.mid_level(dev) if on else None, source="button", src_label="Switch",
+                        group="manual", by_label="Someone at home (switch)",
+                        short=f"Wall switch in the {self.room_name(self.dev_room[dev]).lower()}",
                         why="Pressed from the digital twin", tags=["manual"])
 
     # ------------------------------------------------ digital twin: commands + state for the page

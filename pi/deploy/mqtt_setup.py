@@ -32,7 +32,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 SEED = ROOT / "docs" / "seed.json"
-RESERVED_ROOMS = {"door"}          # home/door/... is the door's event / open, never a room's
+RESERVED_ROOMS = {"door", "hub"}   # home/door/... is the door's event / open, home/hub/power the main meter
 
 
 def load_config(path=None, db=None):
@@ -58,6 +58,8 @@ def acl_text(config):
     for node in sorted(config.get("nodes") or {}):
         lines += [f"user {node}", f"topic write home/{node}/status", f"topic write home/{node}/config/ack",
                   f"topic read home/{node}/config"]
+        if "0x44" in ((config.get("nodes") or {}).get(node) or {}).get("i2c", []):
+            lines.append("topic write home/hub/power")              # the main meter (INA226 0x44) is on this node
         for rid, room in sorted(rooms_of.get(node, [])):
             lines += [f"topic write home/{rid}/#", f"topic read home/{rid}/+/set"]
             if any("lock" in (d.get("caps") or {}) for d in (room.get("devices") or {}).values()):

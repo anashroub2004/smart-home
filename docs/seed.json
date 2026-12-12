@@ -8,7 +8,7 @@
   "config": {
     "schema": 3,
     "version": 2,
-    "seed": 3,
+    "seed": 4,
     "home_name": "My Studio",
     "nodes": {
       "living": {
@@ -17,12 +17,13 @@
           4,
           16,
           17,
+          18,
           21,
           22,
           34
         ],
         "i2c": [
-          "0x23",
+          "0x39",
           "0x40"
         ]
       },
@@ -32,14 +33,16 @@
           4,
           16,
           17,
+          18,
           21,
           22,
           34
         ],
         "i2c": [
-          "0x39",
+          "0x23",
           "0x40",
-          "0x41"
+          "0x41",
+          "0x44"
         ]
       },
       "door": {
@@ -78,7 +81,7 @@
         "hardware": [
           "LD2410C mmWave",
           "DHT11",
-          "BH1750",
+          "TSL2561",
           "INA226"
         ],
         "devices": {
@@ -160,7 +163,7 @@
         "hardware": [
           "LD2410C mmWave",
           "DHT11",
-          "TSL2561",
+          "BH1750",
           "INA226"
         ],
         "devices": {
@@ -233,11 +236,12 @@
         "name": "Kitchen",
         "node": "living",
         "order": 3,
+        "pir_hold_s": 1200,
         "sensors": [
           "occ"
         ],
         "hardware": [
-          "FC-51 IR doorway"
+          "FC-51 motion"
         ],
         "devices": {
           "kitchen_light": {
@@ -275,7 +279,7 @@
           "occ"
         ],
         "hardware": [
-          "FC-51 IR doorway",
+          "FC-51 motion (doorway)",
           "INA226"
         ],
         "devices": {

@@ -151,7 +151,7 @@ function DeviceSheet({ id, onClose }: { id: string; onClose: () => void }) {
     };
 
     const perms: [string, boolean][] = [
-      ["App", cfg.control.app], ["Wall button", cfg.control.button], ["Rules", cfg.control.rules], ["AI", cfg.control.ai],
+      ["App", cfg.control.app], ["Wall switch", cfg.control.button], ["Rules", cfg.control.rules], ["AI", cfg.control.ai],
     ];
 
     return (

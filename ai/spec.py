@@ -71,10 +71,22 @@ def room_hardware(room):
     return " ".join(room.get("hardware") or []).lower()
 
 
-def doorway_sensor(room):
-    """An FC-51 IR sensor at the room's door (kitchen, bathroom of the mockup): the node counts passes, so it
-    reports 1 while someone is inside and 0 after they leave — on the "pir" topic (docs/contract.md)."""
+def fc51_sensor(room):
+    """An FC-51 IR sensor is the room's motion sensor (kitchen, bathroom of the mockup — decision 2026-12-10):
+    the node sends 1 on the "pir" topic while it sees something and 0 thirty seconds after the last detection."""
     return "fc-51" in room_hardware(room)
+
+
+def doorway_sensor(room):
+    """The room's FC-51 sits at its door ("FC-51 motion (doorway)", the bathroom): it sees you only when you pass,
+    and the Pi counts the passes (pi/house_state.py): in after one, out after the next. The room's "occ" is then
+    "inside", while its "pir" only blinks at the door."""
+    return fc51_sensor(room) and "doorway" in room_hardware(room)
+
+
+def presence_hold_s(room, thresholds):
+    """How long a room without a radar counts as occupied after the last motion (pi/house_state.py)."""
+    return float(room.get("pir_hold_s", (thresholds or {}).get("pir_hold_s", 300)))
 
 
 def radar_motion(room):
@@ -93,7 +105,7 @@ def room_presence_keys(rid, room):
     keys = []
     if "mmwave" in hw:
         keys.append(f"{rid}/mmwave")
-    if "pir" in hw or doorway_sensor(room) or radar_motion(room):
+    if "pir" in hw or fc51_sensor(room) or radar_motion(room):
         keys.append(f"{rid}/pir")
     return keys
 

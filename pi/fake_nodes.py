@@ -70,6 +70,7 @@ SENSOR_EVERY_S = 5        # how often the sensors are read
 KEEPALIVE_S = 10          # the broker declares a node dead (last will) after ~1.5x this without a word
 LIGHT_LUX = 150           # what a ceiling light adds to a room's light sensor
 USE_S = 180               # "use kettle": a monitor-only device draws power for 3 min
+HUB_BASE_W = 6.8          # the main meter also sees the Pi, the nodes and their sensors (pi/house_state.BASE_W)
 
 PRINT_LOCK = threading.Lock()
 
@@ -94,7 +95,7 @@ def presence_sensors(room):
         return []
     hw = " ".join(room.get("hardware") or []).lower()
     return [s for s, word in (("mmwave", "mmwave"), ("pir", "pir")) if word in hw
-            or (s == "pir" and ("fc-51" in hw or "ld2410" in hw))]   # FC-51 at the door: in = 1 / out = 0;
+            or (s == "pir" and ("fc-51" in hw or "ld2410" in hw))]   # FC-51: 1 for 30 s after it sees you;
                                                                         # LD2410C: its "moving target" = pir
 
 
@@ -108,6 +109,7 @@ class World:
         self.rooms = [r for r, rc in config["rooms"].items() if not rc.get("hidden")]
         self.where = random.choice(self.rooms)
         self.next_move = time.time() + random.uniform(120, 480)
+        self.passed = {}                                    # room -> time he last passed its FC-51 (in / out)
         self.temp = {r: random.uniform(25.5, 28.0) for r in config["rooms"]}
         self.hum = {r: random.uniform(45, 55) for r in config["rooms"]}
 
@@ -115,15 +117,20 @@ class World:
         with self.lock:
             now = time.time()
             if now >= self.next_move:                       # every 2..8 min he goes somewhere else (or out)
-                self.where = random.choice(self.rooms + ["out"])
+                self.go(random.choice(self.rooms + ["out"]), now)
                 self.next_move = now + random.uniform(120, 480)
             for r in self.temp:                             # slow drift, kept in a sensible band
                 self.temp[r] = min(32.0, max(22.0, self.temp[r] + random.gauss(0, 0.03)))
                 self.hum[r] = min(80.0, max(35.0, self.hum[r] + random.gauss(0, 0.2)))
 
+    def go(self, room, now):
+        if room != self.where:
+            self.passed[self.where] = self.passed[room] = now   # out of one room, into the other
+        self.where = room
+
     def move(self, room):
         with self.lock:
-            self.where = room
+            self.go(room, time.time())
             self.next_move = time.time() + 600              # stay there 10 min when you put him somewhere
 
     def set_temp(self, rid, value):
@@ -149,6 +156,8 @@ class World:
             return (0 if rc.get("windowless") else self.daylight()) + (LIGHT_LUX if lights_on else 0)
         if kind == "mmwave":
             return 1 if here else 0                                    # the radar also sees you sitting still
+        if "fc-51" in " ".join(rc.get("hardware") or []).lower():     # FC-51: 1 for 30 s when you pass it
+            return int(time.time() - self.passed.get(rid, 0) < 30)
         return 1 if here and random.random() < 0.6 else 0              # the PIR only sees movement
 
 
@@ -327,6 +336,17 @@ class AhmedWorld:
 
     def set_temp(self, rid, value):
         raise ValueError("with --world the rooms follow the weather: use 'hotter <°C>' (0 = normal)")
+
+
+def main_meter(nodes, config):
+    """The main meter (INA226 0x44 right after the 5V supply, on the node whose /config lists 0x44): the whole
+    house = the hub's own draw + every device, published on home/hub/power (docs/contract.md)."""
+    meter = next((n for n in nodes.values() if "0x44" in ((config.get("nodes") or {}).get(n.name) or {}).get("i2c", [])
+                  and n.client and not n.muted), None)
+    if meter is None:
+        return
+    total = HUB_BASE_W + sum(n.watts(d) for n in nodes.values() if n.client for d in n.devices)
+    meter.publish("home/hub/power", json.dumps({"w": round(total, 1)}))          # on change + heartbeat
 
 
 # ------------------------------------------------------------------ one fake ESP32
@@ -746,6 +766,7 @@ def main():
             for n in nodes.values():
                 if n.client:
                     n.tick()
+            main_meter(nodes, config)
             # a fast clock moves the world every quarter second (15 virtual s at x60, like the twin's tick)
             stop.wait(0.25 if args.speed else SENSOR_EVERY_S)
     except KeyboardInterrupt:

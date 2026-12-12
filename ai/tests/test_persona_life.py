@@ -85,7 +85,8 @@ class Life(unittest.TestCase):
 
 
 class MockupLife(unittest.TestCase):
-    """docs/seed.json (seed 3): the mockup's parts — LD2410C radars, FC-51 at the kitchen / bathroom doors, DHT11."""
+    """docs/seed.json (seed 4): the mockup's parts — LD2410C radars, FC-51 motion in the kitchen and at the bathroom
+    door, DHT11."""
 
     @classmethod
     def setUpClass(cls):
@@ -108,16 +109,35 @@ class MockupLife(unittest.TestCase):
         temps = [v for (v,) in self.con.execute("SELECT value FROM readings WHERE key='living/temp'")]
         self.assertTrue(temps and all(t == int(t) for t in temps))
 
-    def test_doorway_sensor_is_on_while_inside(self):
-        rows = self.con.execute("SELECT ts, key, value FROM readings WHERE key IN ('bathroom/pir', 'bathroom/occ') "
+    def states(self, room):
+        rows = self.con.execute(f"SELECT ts, key, value FROM readings WHERE key IN ('{room}/pir', '{room}/occ') "
                                 "ORDER BY ts").fetchall()
         last, at = {}, {}
         for ts, key, v in rows:
             last[key] = v
             at[ts] = dict(last)                                             # the state once each minute is written
-        states = [s for s in at.values() if len(s) == 2]
-        self.assertGreater(sum(s["bathroom/occ"] for s in states), 10)      # he does go to the bathroom
-        self.assertTrue(all(s["bathroom/pir"] == s["bathroom/occ"] for s in states))
+        return [(ts, s) for ts, s in sorted(at.items()) if len(s) == 2]
+
+    def test_fc51_blinks_at_the_door_and_occ_is_inside(self):
+        """Bathroom (FC-51 at the door): the sensor blinks when he passes, "occ" is inside (the Pi counts passes)."""
+        states = self.states("bathroom")
+        spans = [(b[0] - a[0], a[1]) for a, b in zip(states, states[1:])]  # how long each state lasted
+        inside = sum(dt for dt, s in spans if s["bathroom/occ"])
+        blinks = sum(dt for dt, s in spans if s["bathroom/pir"])
+        self.assertGreater(inside, 3600)                                    # he does go to the bathroom
+        self.assertLess(blinks, inside / 4)                                 # the sensor only sees the door
+
+    def test_kitchen_occ_is_the_hold_after_a_pass(self):
+        """Kitchen (FC-51 motion): "occ" = the Pi's hold (pir_hold_s of the room) after he passed the sensor."""
+        hold = self.cfg["rooms"]["kitchen"]["pir_hold_s"]
+        last_pass, checked = None, 0
+        for ts, s in self.states("kitchen"):
+            if s["kitchen/pir"]:
+                last_pass = ts
+            if last_pass is not None and s["kitchen/occ"] != int(ts - last_pass < hold):
+                self.fail(f"kitchen occ {s['kitchen/occ']} at {ts - last_pass} s after a pass")
+            checked += 1
+        self.assertGreater(checked, 10)
 
     def test_ai_devices_of_the_mockup(self):
         specs = ai_devices(self.cfg)

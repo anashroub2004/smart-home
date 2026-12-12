@@ -6,7 +6,7 @@ service keeps working when another one stops, and the house keeps working withou
 
     hs = HouseState(config, listener)
     hs.handle(topic, payload)    # every MQTT message from home/#
-    hs.check_holds()             # every few seconds: PIR-only rooms empty after thresholds.pir_hold_s
+    hs.check_holds()             # every few seconds: PIR-only rooms empty after their hold time
 
 The listener hears what changed (all methods optional, see Listener).
 Standard library only.
@@ -17,6 +17,16 @@ import time
 SENSORS = ("temp", "hum", "lux")
 PRESENCE = ("mmwave", "pir")
 PIR_HOLD_S = 300          # default for thresholds.pir_hold_s
+BASE_W = 6.8              # the Pi + the nodes + their sensors, when there is no main meter (the simulator's figure)
+HUB_FRESH_S = 120         # a main meter reading older than this = no meter (back to the estimate)
+DOOR_MAX_S = 3 * 3600     # a doorway room counts as empty this long after its last pass at the latest (a missed pass)
+
+
+def doorway_room(rc):
+    """An FC-51 at the room's door is its only presence sensor (the bathroom): the node sends motion (1 while it
+    sees something, 0 thirty seconds after the last detection) and the Pi counts the passes (docs/contract.md)."""
+    hw = " ".join(rc.get("hardware") or []).lower()
+    return "fc-51" in hw and "doorway" in hw and "mmwave" not in hw
 
 
 def now_ms(clock=time.time):
@@ -57,12 +67,16 @@ class Listener:
     def door_event(self, ev):
         """home/door/event: fingerprint / keypad / exit_button."""
 
+    def hub_power(self, w):
+        """home/hub/power: the main meter measured the whole house (watts)."""
+
 
 class HouseState:
     def __init__(self, config, listener=None, clock=time.time):
         self.l = listener or Listener()
         self.clock = clock          # time.time, or the shared test clock (pi/hub_clock.py, --sim-clock)
         self.rooms, self.devices, self.nodes = {}, {}, {}
+        self.hub = {"w": None, "at": 0.0}   # the main meter (INA226 0x44 after the 5V supply, on the bedroom node)
         self.load_config(config)
 
     # ------------------------------------------------------------------ /config: what exists, which node
@@ -108,6 +122,12 @@ class HouseState:
             self.l.config_ack(p[1], self.nodes[p[1]]["version"])
         elif len(p) == 3 and p[1] == "door" and p[2] == "event":
             self.l.door_event(json.loads(payload))
+        elif p == ["home", "hub", "power"]:
+            w = number(str(json.loads(payload).get("w")))
+            if w is not None and w >= 0:
+                self.hub = {"w": round(w, 2), "at": self.clock()}
+                self.l.reading("hub/power", self.hub["w"])
+                self.l.hub_power(self.hub["w"])
         elif len(p) == 3 and p[1] in self.rooms and p[2] in SENSORS:
             self.on_sensor(p[1], p[2], number(payload))
         elif len(p) == 3 and p[1] in self.rooms and p[2] in PRESENCE:
@@ -141,6 +161,8 @@ class HouseState:
             return
         room, v = self.rooms[rid], int(value >= 0.5)
         if kind == "pir" and v:
+            if not room.get("pir") and room.get("mmwave") is None:
+                self.on_pass(rid)               # a new detection in a room without a radar
             room["_motion"] = self.clock()
         if room.get(kind) != v:
             room[kind] = v
@@ -148,16 +170,48 @@ class HouseState:
         self.l.reading(f"{rid}/{kind}", v)
         self.update_occ(rid)
 
+    def power(self):
+        """-> (power_w, base_w, measured): the whole house. With the main meter: what it measures, and base_w =
+        that minus the devices' own INA226 / estimates (the Pi, the nodes, the sensors). Without it (not bought
+        yet, or silent for HUB_FRESH_S): the estimate base + devices."""
+        devices = sum(st.get("watts") or 0 for st in self.devices.values())
+        if self.hub["w"] is not None and self.clock() - self.hub["at"] < HUB_FRESH_S:
+            return self.hub["w"], round(max(0.0, self.hub["w"] - devices), 2), True
+        return round(BASE_W + devices, 2), BASE_W, False
+
+    def on_pass(self, rid):
+        """Somebody passed the FC-51 of a room without a radar. One person lives here: in a doorway room
+        (bathroom) a pass while empty = he came in, while occupied = he went out; a detection in any other
+        room without a radar means he is not in the doorway room any more (those sensors don't see through walls,
+        a radar may)."""
+        now = self.clock()
+        for r, rc in self.config["rooms"].items():
+            room = self.rooms.get(r)
+            if room is None or not doorway_room(rc):
+                continue
+            if r == rid:
+                room["_inside"] = not room.get("_inside")
+                room["_pass"] = now
+            elif room.get("_inside"):
+                room["_inside"] = False
+                self.update_occ(r)
+
     def update_occ(self, rid):
-        """Is someone in the room? Radar room: the radar (it sees you sitting still) or the PIR.
-        PIR-only room (kitchen, bathroom): motion in the last pir_hold_s seconds."""
+        """Is someone in the room? Radar room: the radar (it sees you sitting still) or the PIR / FC-51.
+        Doorway room (bathroom): in after a pass, out after the next one (on_pass), DOOR_MAX_S at most.
+        Other room without a radar (kitchen): motion in the last pir_hold_s seconds (the room's own value,
+        else thresholds.pir_hold_s)."""
         room, rc = self.rooms[rid], self.config["rooms"][rid]
         if "occ" not in (rc.get("sensors") or []):
             return
         if room.get("mmwave") is not None:
             occ, by = int(bool(room.get("mmwave") or room.get("pir"))), "mmwave" if room.get("mmwave") else "pir"
+        elif doorway_room(rc):
+            occ, by = int(bool(room.get("_inside")) and self.clock() - room.get("_pass", 0) < DOOR_MAX_S), "pir"
+            if not occ:
+                room["_inside"] = False
         else:
-            hold = float(self.th.get("pir_hold_s", PIR_HOLD_S))
+            hold = float(rc.get("pir_hold_s", self.th.get("pir_hold_s", PIR_HOLD_S)))
             occ, by = int(self.clock() - room.get("_motion", 0) < hold), "pir"
         if occ != room.get("occ"):
             room["occ"], room["occ_since"] = occ, now_ms(self.clock)

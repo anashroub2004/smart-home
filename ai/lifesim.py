@@ -35,7 +35,7 @@ from pathlib import Path
 from . import settings as S
 from . import store
 from .persona import OUT, Persona, utc_offset
-from .spec import doorway_sensor, radar_motion, whole_degrees
+from .spec import doorway_sensor, fc51_sensor, presence_hold_s, radar_motion, whole_degrees
 
 WINDOW = {"living": 0.75, "kitchen": 0.5, "bedroom": 0.6, "bathroom": 0.0}   # share of daylight reaching the room
 PIR_RATE = 12.0
@@ -117,8 +117,13 @@ def simulate(config, persona=None, days=365, end_date=None, con=None, seed=7, pr
     rooms = {rid: r for rid, r in config["rooms"].items()}
     radar = {rid for rid, r in rooms.items() if "mmwave" in " ".join(r.get("hardware") or []).lower()}
     pir_rooms = {rid for rid, r in rooms.items() if ("pir" in " ".join(r.get("hardware") or []).lower()
-                 or radar_motion(r)) and "occ" in (r.get("sensors") or []) and not doorway_sensor(r)}
-    doorway = {rid for rid, r in rooms.items() if doorway_sensor(r) and "occ" in (r.get("sensors") or [])}
+                 or radar_motion(r)) and "occ" in (r.get("sensors") or []) and not fc51_sensor(r)}
+    # FC-51 rooms (kitchen, bathroom): the sensor blinks when he passes it (entering, leaving). The Pi makes
+    # "occ" from that: doorway room = inside (it counts the passes), other = the room's hold after the last pass
+    fc51 = {rid for rid, r in rooms.items() if fc51_sensor(r) and "occ" in (r.get("sensors") or [])}
+    doorway = {rid for rid in fc51 if doorway_sensor(rooms[rid])}
+    hold_s = {rid: presence_hold_s(rooms[rid], config.get("thresholds")) for rid in fc51}
+    last_pass, seen_room = {}, None
     coarse = {rid for rid, r in rooms.items() if whole_degrees(r)}           # DHT11: whole degrees / percent
     th = config.get("thresholds") or {}
     dark = float(th.get("light_on_lux", 150))
@@ -316,9 +321,15 @@ def simulate(config, persona=None, days=365, end_date=None, con=None, seed=7, pr
             if rec is None:
                 continue
             vals = {"mode/away": int(dp.away or (away and act in ("Trip", "Away", "Coming back")))}
+            if room != seen_room:
+                for rid in fc51 & {room, seen_room}:
+                    last_pass[rid] = ts                               # in or out past its FC-51
+                seen_room = room
             for rid, r in rooms.items():
                 sensors = r.get("sensors") or []
                 occ = int(room == rid)
+                if rid in fc51 and rid not in doorway:                # what the Pi makes of a motion FC-51
+                    occ = int(ts - last_pass.get(rid, -1e12) < hold_s[rid])
                 if "temp" in sensors:
                     vals[f"{rid}/temp"] = round(temp[rid] + rnd.gauss(0, 0.08), 0 if rid in coarse else 2)
                 if "hum" in sensors:
@@ -330,8 +341,8 @@ def simulate(config, persona=None, days=365, end_date=None, con=None, seed=7, pr
                     vals[f"{rid}/occ"] = occ
                     if rid in radar:
                         vals[f"{rid}/mmwave"] = occ
-                    if rid in doorway:
-                        vals[f"{rid}/pir"] = occ                   # FC-51 at the door: 1 while you are in
+                    if rid in fc51:
+                        vals[f"{rid}/pir"] = int(ts - last_pass.get(rid, -1e12) < 60)   # 1 for ~30 s, this minute
                     elif rid in pir_rooms:
                         rate = PIR_RATE * (1 - still) ** 2
                         vals[f"{rid}/pir"] = int(occ and rnd.random() < 1 - math.exp(-rate))

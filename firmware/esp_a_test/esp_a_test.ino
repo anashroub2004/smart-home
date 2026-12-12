@@ -1,3 +1,5 @@
+// !! SUPERSEDED (2026-12-07): wire and test with firmware/node_test/ (the final pin map, docs/seed.json).
+// !! The pins below are the OLD bring-up pins (LED 25/26, servo 18, BH1750 here) - kept for history only.
 // ESP-A (node "bedroom") bring-up test - Arduino IDE, board: ESP32 Dev Module
 // Libraries: PubSubClient, DHT sensor library (Adafruit) + Adafruit Unified Sensor, ESP32Servo
 // Serial Monitor: 115200

@@ -81,6 +81,7 @@ export interface RoomConfig {
   sensors?: string[]; // live values: temp, hum, lux, occ
   hardware?: string[]; // sensor modules, for the room screen
   windowless?: boolean; // no daylight (e.g. a bathroom): lights are needed whenever someone is there
+  pir_hold_s?: number; // a room without a radar stays occupied this long after the last motion (else thresholds.pir_hold_s)
   devices?: Record<string, DeviceConfig>;
 }
 
@@ -167,7 +168,7 @@ export interface DoorState {
 
 export interface HomeState {
   updated_at: number;
-  power_w?: number;
+  power_w?: number; // the main meter (home/hub/power) when there is one, else base_w + the devices
   base_w?: number;
   scene?: string;
   door?: DoorState;

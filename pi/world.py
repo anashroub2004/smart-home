@@ -61,6 +61,19 @@ def sense(h):
         sensors = room.get("sensors", [])
         if "occ" in sensors:
             new = int(h.person.room == rid)            # the simulated person is in this room
+            hw_text = " ".join(room.get("hardware", [])).lower()
+            if "fc-51" in hw_text:
+                # FC-51 (decision 2026-12-10): it blinks 1 for 30 s when he passes it, in or out (at least one
+                # reading). The room's "occ" is what the Pi makes of that (pi/house_state.py): a doorway room
+                # counts the passes (= inside), the kitchen stays occupied for its pir_hold_s after a pass
+                vt = h.vnow().timestamp()
+                if new != s.get("_inside", 0):
+                    s["_inside"], s["_pass_at"], s["_pass_seen"] = new, vt, False
+                s["pir"] = int(vt - s.get("_pass_at", -1e12) < 30 or not s.get("_pass_seen", True))
+                s["_pass_seen"] = True
+                if "doorway" not in hw_text:
+                    hold = float(room.get("pir_hold_s", h.th.get("pir_hold_s", 300)))
+                    new = int(vt - s.get("_pass_at", -1e12) < hold)
             if new and not s.get("occ"):
                 s["motion_at"] = now_ms()
                 s["entry_pending"] = True                 # "on when dark" looks at every entry once
@@ -69,12 +82,11 @@ def sense(h):
             if s.get("occ") and not new:
                 h.end_hands_off(rid)                     # you left: the 2 h hands-off ends with your visit
             s["occ"] = new
-            hw_text = " ".join(room.get("hardware", [])).lower()
             s["occ_by"] = "mmwave" if "mmwave" in hw_text else "pir"
             if "mmwave" in hw_text:
                 s["mmwave"] = new                            # the radar (LD2410C) also sees people sitting still
             if "fc-51" in hw_text:
-                s["pir"] = new                               # FC-51 at the door counts passes: 1 while you are in
+                pass                                         # set above
             elif "pir" in hw_text or "ld2410" in hw_text:    # PIR / the radar's "moving": misses still people
                 # movements per minute: walking ~10/min, TV ~2/min, reading ~0.5/min, asleep ~0.1/min
                 rate = PIR_RATE * (1 - h.person.still) ** 2
@@ -156,9 +168,9 @@ def leave_room_habits(h, rid, always=False, lights_only=False):
             continue
         chance = 1.0 if always else 0.6 if h.icon(dev) == "light" else 0.3
         if random.random() < chance:
-            h.person_switch(dev, 0, source="button", src_label="Button", group="manual",
-                            by_label="Someone at home (button)",
-                            short=f"Wall button in the {h.room_name(rid).lower()}",
+            h.person_switch(dev, 0, source="button", src_label="Switch", group="manual",
+                            by_label="Someone at home (switch)",
+                            short=f"Wall switch in the {h.room_name(rid).lower()}",
                             why="Switched off before sleeping" if always else "Switched off when leaving the room",
                             tags=["manual"])
 
@@ -188,8 +200,8 @@ def bed_habit(h):
             h.bed_forgets = {night: random.random() < BED_FORGET}
     if not h.bed_forgets[night] and now - h.bed_since >= 90 / h.speedup:
         for d in lights:
-            h.person_switch(d, 0, source="button", src_label="Button", group="manual",
-                            by_label="Someone at home (button)", short=f"Wall button in the {h.room_name(p.room).lower()}",
+            h.person_switch(d, 0, source="button", src_label="Switch", group="manual",
+                            by_label="Someone at home (switch)", short=f"Wall switch in the {h.room_name(p.room).lower()}",
                             why="Switched off after lying down to sleep", tags=["manual"])
             h.kpi_add("manual_fix")
         h.bed_since = None
@@ -220,10 +232,10 @@ def appliance_tick(h):
                     continue
                 app = i.get("how") == "app"
                 h.person_switch(dev, v, h.mid_level(dev) if v else None, source="web" if app else "button",
-                                src_label="App" if app else "Button", group="manual",
-                                by_label="Owner (app)" if app else "Someone at home (button)",
+                                src_label="App" if app else "Switch", group="manual",
+                                by_label="Owner (app)" if app else "Someone at home (switch)",
                                 short=("Started from the app before coming home" if app else
-                                       f"Wall button in the {h.room_name(h.dev_room[dev]).lower()}"),
+                                       f"Wall switch in the {h.room_name(h.dev_room[dev]).lower()}"),
                                 why={"hood": "Cooking", "vent": "After a shower", "washer": "Laundry",
                                      "fan": "Hot afternoon: pre-cooling"}.get(role, "Daily routine")
                                 + (" (forgot to switch it off)" if (edge == "off" and i.get("forgot")) else ""),
@@ -253,9 +265,9 @@ def dark_habit(h):
     if now - since >= DARK_PATIENCE_S / h.speedup:
         h.dark_since.pop(rid, None)
         h.kpi_add("manual_fix")
-        h.person_switch(off[0], 1, h.mid_level(off[0]), source="button", src_label="Button", group="manual",
-                        by_label="Someone at home (button)",
-                        short=f"Wall button in the {h.room_name(rid).lower()}",
+        h.person_switch(off[0], 1, h.mid_level(off[0]), source="button", src_label="Switch", group="manual",
+                        by_label="Someone at home (switch)",
+                        short=f"Wall switch in the {h.room_name(rid).lower()}",
                         why=f"Too dark ({lux} lx) and nothing switched the light on", tags=["manual"])
 
 
