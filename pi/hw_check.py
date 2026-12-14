@@ -11,6 +11,11 @@ Run on the Pi (Linux), from the project folder after git pull — sudo only to r
     sudo /opt/smart-home/.venv/bin/python pi/hw_check.py               # about 3 minutes
     sudo /opt/smart-home/.venv/bin/python pi/hw_check.py --no-devices  # readings only, nothing moves
     sudo /opt/smart-home/.venv/bin/python pi/hw_check.py --node bedroom
+    sudo /opt/smart-home/.venv/bin/python pi/hw_check.py --only-i2c    # light sensors, INA226s, main meter only
+Plug everything at once, then run it. Two faults hide others, so it names them first:
+    - the board drops out during the check  -> the 5V (or two boards with the same NODE_NAME): fix that first;
+    - no I2C part answers at all             -> ONE fault on the shared bus: plug the I2C parts back one at a
+                                                time and run --only-i2c after each.
 While it listens: wave a hand in front of every motion sensor, cover every light sensor, flip a wall switch.
 
 From another computer:  python pi/hw_check.py --host <pi address> --user hub --password <MQTT_PASS of the hub>
@@ -198,10 +203,10 @@ class Report:
         return 2 if c[FAIL] else 1 if c[WARN] else 0
 
 
-def check_sensors(rep, bus, node, rid, rc, t0, listen, seed):
+def check_sensors(rep, bus, node, rid, rc, t0, listen, seed, only_i2c=False):
     sensors = rc.get("sensors") or []
     hw = " ".join(rc.get("hardware") or []).lower()
-    for kind in ("temp", "hum", "lux"):
+    for kind in ("lux",) if only_i2c else ("temp", "hum", "lux"):
         if kind not in sensors:
             continue
         topic = f"home/{rid}/{kind}"
@@ -224,7 +229,7 @@ def check_sensors(rep, bus, node, rid, rc, t0, listen, seed):
         else:
             moved = " (changed)" if max(vals) != min(vals) else ""
             rep.add(OK, kind, f"{vals[-1]:g}{moved}")
-    for kind in presence_sensors(rc):
+    for kind in [] if only_i2c else presence_sensors(rc):
         topic = f"home/{rid}/{kind}"
         vals = set(bus.since(topic, t0))
         radar_room = "mmwave" in hw
@@ -253,6 +258,46 @@ def check_power_readings(rep, bus, rid, dev, cfg, t0, listen):
                 f"INA226 {ina} not found: {HINT['i2c']}; check its address bridge (A0/A1)")
     else:
         rep.add(OK, f"{dev} power", f"INA226 {ina}: {vals[-1]:g} W")
+
+
+def i2c_parts(bus, node, rooms, seed, t0):
+    """-> [(label, address, answered)] for every part on the node's I2C bus (light sensors, INA226s, main meter)."""
+    parts = []
+    for rid, rc in rooms.items():
+        hw = " ".join(rc.get("hardware") or []).lower()
+        if "lux" in (rc.get("sensors") or []):
+            addr = next((a for name, a in LIGHT_ADDR.items() if name in hw), "?")
+            parts.append((f"{rid} light sensor", addr, bool(bus.since(f"home/{rid}/lux", t0))))
+        for dev, cfg in (rc.get("devices") or {}).items():
+            caps, ina = cfg.get("caps") or {}, (cfg.get("hw") or {}).get("ina")
+            if ina and (caps.get("energy") == "ina" or caps.get("power") == "read"):
+                parts.append((f"{dev} INA226", ina, bool(bus.since(f"home/{rid}/{dev}/power", t0))))
+    if "0x44" in node_i2c(seed, node):
+        parts.append(("main meter INA226", "0x44", bool(bus.since("home/hub/power", t0))))
+    return parts
+
+
+def check_i2c_bus(rep, parts):
+    """All I2C parts silent = ONE fault on the shared bus, not one per part."""
+    if not parts:
+        return
+    dead = [f"{label} {addr}" for label, addr, ok in parts if not ok]
+    if len(dead) == len(parts):
+        rep.add(FAIL, "I2C bus", f"none of the {len(parts)} I2C parts answers - this is ONE fault on the shared "
+                f"bus, not {len(parts)}",
+                "SDA/SCL swapped or not on GPIO21/22, no 3V3/GND on the bus, or one part shorts it. Unplug all "
+                "I2C parts, then plug them back ONE at a time and run with --only-i2c after each")
+    elif dead:
+        rep.add(INFO, "I2C bus", f"works ({len(parts) - len(dead)} of {len(parts)} answer): the faults are only in "
+                + ", ".join(dead) + " (their address or their own wires)")
+    else:
+        rep.add(OK, "I2C bus", f"all {len(parts)} parts answer")
+
+
+def reconnects(bus, node, since):
+    """How often the node came back (live "online") or vanished (its last will "offline") after `since`."""
+    vals = bus.since(f"home/{node}/status", since)
+    return vals.count("online"), vals.count("offline")
 
 
 def test_device(rep, bus, rid, dev, cfg, lux_topic):
@@ -326,8 +371,15 @@ def main():
     ap.add_argument("--node", action="append", help="check only this node (repeatable)")
     ap.add_argument("--listen", type=int, default=75, help="seconds to listen (the nodes repeat every 60 s)")
     ap.add_argument("--no-devices", action="store_true", help="do not switch any device")
+    ap.add_argument("--only-i2c", action="store_true",
+                    help="only the I2C parts (light sensors, INA226s, main meter): plug them back one at a time")
     ap.add_argument("--no-color", action="store_true")
     args = ap.parse_args()
+    if args.only_i2c:
+        args.no_devices = True
+    if args.listen < 65:
+        print(f"note: a node sends an unchanged reading only every 60 s, so {args.listen} s may miss some. "
+              f"Press EN (reset) on the board just after starting: it then sends everything at once.")
 
     bus = Bus(args)
     nodes, seed = load_house(bus, args)
@@ -338,8 +390,12 @@ def main():
         nodes = {n: nodes[n] for n in args.node}
 
     t0 = time.monotonic()
-    print(f"Checking {', '.join(sorted(nodes))}. Listening {args.listen} s: wave a hand in front of every motion "
-          f"sensor, cover every light sensor, flip a wall switch.", flush=True)
+    if args.only_i2c:
+        print(f"Checking the I2C parts of {', '.join(sorted(nodes))}. Listening {args.listen} s "
+              f"(no reset needed: the node looks for its I2C parts every 5 s).", flush=True)
+    else:
+        print(f"Checking {', '.join(sorted(nodes))}. Listening {args.listen} s: wave a hand in front of every "
+              f"motion sensor, cover every light sensor, flip a wall switch.", flush=True)
     while time.monotonic() - t0 < args.listen:
         time.sleep(min(15, args.listen - (time.monotonic() - t0)))
         left = int(args.listen - (time.monotonic() - t0))
@@ -360,14 +416,24 @@ def main():
                     "(WiFi status 1 = network not found, MQTT rc=5 = wrong password)")
             continue
         rep.add(OK, "node", "online")
+        came, went = reconnects(bus, node, t0)
+        if came or went:
+            rep.add(FAIL, "node power", f"the board dropped out {max(came, went)} time(s) during the check",
+                    "it restarts: the 5V sags (supply too weak, a short, a motor starting) or a loose GND/5V wire. "
+                    "Fix the power before anything else - it makes every other part look broken. "
+                    "Many times = two boards (or a fake node) with the same NODE_NAME knock each other off. "
+                    "(Rarely: weak Wi-Fi - see the Serial Monitor)")
         i2c = node_i2c(seed, node)
         if i2c:
             rep.add(INFO, "i2c expected", " ".join(i2c))
+        check_i2c_bus(rep, i2c_parts(bus, node, nodes[node], seed, t0))   # first: it explains the lines below
         for rid, rc in nodes[node].items():
             rep.head(f"   room {rid}")
-            check_sensors(rep, bus, node, rid, rc, t0, args.listen, seed)
+            check_sensors(rep, bus, node, rid, rc, t0, args.listen, seed, args.only_i2c)
             for dev, cfg in (rc.get("devices") or {}).items():
                 check_power_readings(rep, bus, rid, dev, cfg, t0, args.listen)
+            if args.only_i2c:
+                continue
             presses = [(dev, s) for dev in (rc.get("devices") or {})
                        for s in bus.since(f"home/{rid}/{dev}/state", t0) if '"button"' in s]
             if presses:
@@ -392,7 +458,12 @@ def main():
                 if devs:
                     rep.head(f"== devices {node} / {rid}")
                 for dev, cfg in devs:
+                    ts = time.monotonic()
                     test_device(rep, bus, rid, dev, cfg, lux_topic)
+                    if any(reconnects(bus, node, ts)):
+                        rep.add(FAIL, f"{dev} power", "the board restarted when it switched on",
+                                "the motor pulls the 5V down: 470-1000 uF capacitor next to the servo, its red wire "
+                                "from the INA226 IN- (not from the ESP32), a stronger 5V supply")
 
     bus.client.loop_stop()
     bus.client.disconnect()

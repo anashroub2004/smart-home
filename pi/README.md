@@ -41,7 +41,7 @@ sudo bash pi/deploy/install.sh --key /path/to/ai-home-key.json
 | كلمات سر العقد (للـ firmware) | `sudo cat /etc/smart-home/mqtt-users.txt` |
 | أضفت **غرفة** في التطبيق | `sudo bash pi/deploy/install.sh` مرة أخرى (صلاحيات MQTT للغرفة الجديدة) |
 | العقد الوهمية على الـ Pi | `python pi/fake_nodes.py --auth mqtt-users.txt` (نسخة من الملف) |
-| **فحص القطع** (كل حساس وجهاز، وأين الخلل) | `sudo /opt/smart-home/.venv/bin/python pi/hw_check.py` من `~/smart-home` — دقيقتان تقريباً. `--no-devices` = قراءات فقط، `--node bedroom` = عقدة واحدة |
+| **فحص القطع** (كل حساس وجهاز، وأين الخلل) | `sudo /opt/smart-home/.venv/bin/python pi/hw_check.py` من `~/smart-home` — دقيقتان تقريباً. `--no-devices` = قراءات فقط، `--node bedroom` = عقدة واحدة، `--only-i2c` = قطع I2C فقط (تُرجَع واحدة واحدة إذا كان الخط كله واقفاً) |
 
 كل خدمة **تبدأ مع الـ Pi بلا انتظار الإنترنت**، وتعود بعد 5 ث إن توقفت (ولا تستسلم أبداً).
 
