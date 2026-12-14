@@ -64,6 +64,7 @@ struct Room {
   String id;
   bool temp = false, hum = false, lux = false, mmwave = false, pir = false;
   int motionPin = -1;
+  bool pirSent = false;             // a 0 went out since the last connect
 };
 
 Dev devs[MAX_DEV];  int nDev = 0;
@@ -347,12 +348,18 @@ void onMessage(char* topic, byte* payload, unsigned int len) {
 void netPoll() {
   static uint32_t tTry = 0;
   if (mqtt.connected()) { mqtt.loop(); return; }
-  if (WiFi.status() != WL_CONNECTED || millis() - tTry < RETRY_MS) return;
+  if (millis() - tTry < RETRY_MS) return;
   tTry = millis();
+  if (WiFi.status() != WL_CONNECTED) {
+    // 1 = network not found (wrong name, or 5 GHz only), 4 = connect failed (wrong password), 6 = trying
+    Serial.printf("WiFi: not connected (status %d)\n", WiFi.status());
+    return;
+  }
   String status = T(NODE + "/status");
   if (mqtt.connect(("esp-" + NODE).c_str(), NODE_NAME, MQTT_PASS, status.c_str(), 1, true, "offline")) {
     Serial.printf("MQTT connected as %s (%s)\n", NODE_NAME, WiFi.localIP().toString().c_str());
     nSent = 0;                                              // send everything again
+    for (int i = 0; i < nRoom; i++) rooms[i].pirSent = false;
     pub(status, "online", true, true);
     mqtt.subscribe(T(NODE + "/config").c_str(), 1);         // retained: the Pi's copy arrives at once
     subscribeDevices();
@@ -424,6 +431,8 @@ void readSensors() {
     if (R.pir) {
       bool m = R.motionPin >= 0 && motionOn(R.motionPin);
       if (R.mmwave) m = m || (ldAlive && (ldState & 1));   // the radar's "moving target" counts as pir too
+      // after a boot or a reconnect the first pir is always 0: the Pi counts every 0 -> 1 as a new pass
+      if (!R.pirSent) { if (pub(base + "pir", "0", true, true)) R.pirSent = true; continue; }
       pub(base + "pir", m ? "1" : "0", true);
     }
   }
@@ -459,6 +468,9 @@ void setup() {
   Wire.begin(PIN_SDA, PIN_SCL);
   Wire.setClock(50000);                            // long I2C cables in the mockup: slower = safer
   luxBegin();
+  Serial.print("I2C found:");
+  for (uint8_t a = 1; a < 127; a++) if (i2cHas(a)) Serial.printf(" 0x%02X", a);
+  Serial.println();
   dht.begin();
   LD.setRxBufferSize(1024);
   LD.begin(256000, SERIAL_8N1, PIN_LD_RX, PIN_LD_TX);
