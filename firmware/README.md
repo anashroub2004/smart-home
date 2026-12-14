@@ -21,23 +21,45 @@
 - عند الإقلاع ترسل `0` أولاً.
 - إعادة إرسال نفس القيمة (heartbeat) لا تضر.
 
-## الـ firmware النهائي (الخطوة التالية بعد نجاح `node_test`)
-**مشروع PlatformIO واحد** `firmware/room_node/` للعقدتين (living و bedroom)، والفرق كله من `/config`:
+## الـ firmware النهائي: `firmware/room_node/` (Arduino IDE)
+**sketch واحد** للعقدتين (living و bedroom). الفرق بينهما سطر واحد في `secrets.h`، والباقي كله من `/config`:
 
 ```
 firmware/
   room_node/
-    platformio.ini        # esp32dev، المكتبات: PubSubClient، ArduinoJson، DHT، ESP32Servo
-    include/secrets.h      # اسم العقدة، الواي فاي، عنوان الـ Pi، كلمة سر MQTT — لا يدخل git (secrets/ مستثنى)
-    include/secrets.example.h
-    src/main.cpp           # واي فاي + MQTT + LWT + الحلقة
-    src/config.cpp         # home/<node>/config ← الأجهزة، يُحفظ في الذاكرة (Preferences) ← config/ack
-    src/devices.cpp        # الخرج: servo (FS90R: المستوى = السرعة)، LED، والمفاتيح
-    src/sensors.cpp        # DHT11، TSL2561/BH1750، LD2410C، FC-51، INA226
+    room_node.ino          # واي فاي + MQTT + LWT، config من الـ Pi ومن الذاكرة، الأجهزة، المفاتيح، الحساسات، الطاقة
+    secrets.example.h      # انسخه إلى secrets.h واملأه — secrets.h لا يدخل git (.gitignore)
   door_node/               # لاحقاً، عند وصول قطع الباب (المنطق جاهز في pi/door_guard.py)
 ```
 
-**ترتيب البناء.** كل خطوة تُجرَّب مع خدمات الـ Pi الحقيقية، والمرجع العملي لكل رسالة هو `pi/fake_nodes.py`، فالعقدة الحقيقية يجب أن تتصرف مثله:
+**التثبيت والرفع (Arduino IDE 2):**
+1. Board Manager: **esp32 by Espressif** (جُرّب على 4.0.0). اللوحة: **ESP32 Dev Module**.
+2. المكتبات: **ArduinoJson** (7)، **PubSubClient**، **DHT sensor library** (Adafruit) + **Adafruit Unified Sensor**، **ESP32Servo**.
+3. انسخ `secrets.example.h` إلى `secrets.h` في نفس المجلد واملأه:
+   - `NODE_NAME`: `"living"` للوحة المايكرو، و`"bedroom"` للوحة التايب سي.
+   - الواي فاي، وعنوان الـ Pi، وكلمة سر العقدة من `/etc/smart-home/mqtt-users.txt`.
+4. Upload، ثم Serial Monitor على 115200.
+5. ⚠️ **مسار المستخدم فيه مسافة** (`C:\Users\اسم الاسم`)؟ حزمة esp32 4.0.0 تفشل في الربط. ضع مجلد بيانات Arduino في مسار بلا مسافة (مثلاً `C:\ArduinoData`) عبر `directories.data` في `~/.arduinoIDE/arduino-cli.yaml`.
+
+**ما تفعله العقدة:**
+- **تقرأ `/config` من الذاكرة عند الإقلاع** (Preferences)، فتعمل بعد انقطاع الكهرباء بلا Pi. أول تشغيل فقط يحتاج الـ Pi.
+- **المفاتيح في مهمة منفصلة** (كل 10 ms)، فتعمل حتى وهي تحاول الاتصال. ضغطة بلا شبكة تُرسل `state` مع `"src":"button"` عند العودة.
+- **مفتاح المروحة:** إطفاء ← Low ← Medium ← High ← إطفاء. بقية المفاتيح تعكس الجهاز.
+- **أطراف ثابتة** (`reserved_pins`): DHT11 4، الرادار 16/17، FC-51 غرفة الرادار 18، FC-51 الغرفة الأخرى 34، I2C 21/22. حساس الضوء يُكتشف من عنوانه (0x23 أو 0x39). العدّاد الرئيسي = INA226 على 0x44 إن وُجد.
+- **من `/config`:** لكل جهاز `hw.out` (`relay`/`servo`/`pwm`) و`pin` و`button` و`ina`، ومستويات `caps.level.steps`.
+- **الطاقة:** `power` عند تغيّر أكثر من 5% وكل 60 ثانية. أجهزة `energy: "estimate"` ترسل `watts` المقدّرة (مثل `pi/fake_nodes.py`).
+
+**فحص على اللوحة (بالترتيب):**
+1. Serial Monitor يكتب `MQTT connected as living` ثم `config v2: 2 rooms, 3 devices` (bedroom: `2 rooms, 4 devices`).
+2. على الـ Pi: `mosquitto_sub -h localhost -u pi -P <pass> -t "home/#" -v` يعرض `status online` والقراءات و`config/ack`.
+3. أوقف العقدة الوهمية لنفس الاسم: `python pi/fake_nodes.py --only door` (أو `--only` للعقدة الأخرى).
+4. اقلب كل مفتاح: الضوء يتغير فوراً، ويظهر `state` مع `"src":"button"`، والتطبيق يسجّل "Wall switch".
+5. افصل الراوتر واقلب مفتاحاً: يعمل. أعد الراوتر: يصل `state` المتأخر.
+6. افصل الكهرباء وأعدها والـ Pi مطفأ: المفاتيح تعمل من الذاكرة.
+7. من التطبيق: تشغيل/إطفاء ومستوى المروحة.
+8. الحمام: ادخل واخرج، فيبقى مشغولاً طوال الزيارة. `power_w` يتغير مع المراوح.
+
+**ما بُني في `room_node` (المرجع لكل خطوة).** كل خطوة تُجرَّب مع خدمات الـ Pi الحقيقية، والمرجع العملي لكل رسالة هو `pi/fake_nodes.py`، فالعقدة الحقيقية يجب أن تتصرف مثله:
 1. **الاتصال:** واي فاي وMQTT باسم العقدة. الوصية LWT هي `home/<node>/status` = `offline` (retained)، ثم `online`.
 2. **`config`:** استقبل `home/<node>/config` (retained)، وابنِ الأجهزة من `hw`:
    - `out`: `servo` أو `relay`/LED أو `pwm`.
