@@ -44,3 +44,4 @@ pi/.flash/
 *.blend1
 docs/mockup/renders/*_frames/
 docs/mockup/renders/*.mp4
+firmware/**/secrets.h
