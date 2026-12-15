@@ -41,14 +41,14 @@ const char* MQTT_PASS = "PASSWORD_FROM_/etc/smart-home/mqtt-users.txt";
 
 #if defined(NODE_LIVING)
   const char* NODE = "living";  const char* ROOM1 = "living";  const char* ROOM2 = "kitchen";
-  const uint8_t LUX_ADDR = 0x39;            // TSL2561 (living room)
+  const uint8_t LUX_ADDR = 0x23;            // BH1750 (living room)
   const uint8_t INA_ADDR[] = {0x40};        const char* INA_NAME[] = {"living_fan"};
   const float INA_SHUNT[] = {0.1};          // ohms, printed on the board: R100 = 0.1, R020 = 0.02, R010 = 0.01
   const bool HAS_WASHER = false;
   const bool HAS_DOOR_FC51 = KITCHEN_FC51;
 #elif defined(NODE_BEDROOM)
   const char* NODE = "bedroom"; const char* ROOM1 = "bedroom"; const char* ROOM2 = "bathroom";
-  const uint8_t LUX_ADDR = 0x23;            // BH1750 (bedroom)
+  const uint8_t LUX_ADDR = 0x39;            // TSL2561 (bedroom)
   // 0x44 = MAIN METER right after the 5V power supply: the whole house (A1 bridged to VCC, shunt R010)
   const uint8_t INA_ADDR[] = {0x40, 0x41, 0x44};  const char* INA_NAME[] = {"bedroom_fan", "washer", "MAIN (whole house)"};
   const float INA_SHUNT[] = {0.1, 0.1, 0.01};
