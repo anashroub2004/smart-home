@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sensor simulation · Smart home</title>
+<style>
+  :root{--bg:#0E0F12;--surface:#16181C;--tile:#1A1C20;--border:#24272C;--text:#F2F3F5;--muted:#9BA1AA;--dim:#6E747D;
+        --accent:#8FB8FF;--fan:#2BB3A3;--light:#F5A524;--good:#34C759;--warn:#FFB020;--bad:#FF5A52;--person:#C792EA}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  button{font:inherit;color:inherit;cursor:pointer}
+  .num{font-variant-numeric:tabular-nums}
+  header{display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px;padding:14px 20px;border-bottom:1px solid var(--border);
+         background:#111216;position:sticky;top:0;z-index:5}
+  .brand{font-weight:700;font-size:16px}
+  .note{color:var(--warn);font-size:12.5px;font-weight:600}
+  .seg{display:inline-flex;background:#1B1D22;border:1px solid var(--border);border-radius:10px;padding:3px;gap:2px}
+  .seg button{background:none;border:0;padding:5px 10px;border-radius:7px;color:var(--muted);font-weight:600}
+  .seg button.on{background:#2A2E35;color:var(--text)}
+  .lbl{font-size:11.5px;color:var(--dim);text-transform:uppercase;letter-spacing:.06em;font-weight:700}
+  .spacer{flex:1}
+  .btn{background:#22252B;border:1px solid var(--border);border-radius:9px;padding:6px 12px;font-weight:600}
+  .btn:hover{background:#2A2E35}
+  .btn.danger{border-color:#5A2A28;color:#FFB3AE}
+  main{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:16px;padding:18px 20px}
+  .card{background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:14px 16px}
+  .card.sim{border-color:#6B5418;box-shadow:0 0 0 1px #6B5418 inset}
+  .card h2{margin:0;font-size:16px;display:flex;align-items:center;gap:8px}
+  .pill{font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;background:#1F2227;color:var(--muted)}
+  .pill.sim{background:#3A2E10;color:var(--warn)}
+  .pill.off{background:#3A1A18;color:var(--bad)}
+  .row{margin-top:12px}
+  .row .head{display:flex;align-items:baseline;gap:8px;margin-bottom:6px}
+  .row .val{font-weight:700}
+  .row .real{color:var(--dim);font-size:12px}
+  input[type=range]{width:100%;accent-color:var(--accent)}
+  .devs{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px;padding-top:10px;border-top:1px solid var(--border)}
+  .dev{font-size:12.5px;padding:3px 9px;border-radius:8px;background:var(--tile);color:var(--muted)}
+  .dev.on{color:#111;background:var(--light)}
+  .dev.on.fan{background:var(--fan)}
+  .left{color:var(--warn);font-size:12px;font-weight:600;margin-left:auto}
+  .hint{color:var(--dim);font-size:12.5px;padding:0 20px 20px}
+  #err{color:var(--bad);font-weight:600}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">Sensor simulation · real mockup</div>
+  <div class="note">Chosen values, not real readings. The AI does not learn from them.</div>
+  <div class="spacer"></div>
+  <span class="lbl">For</span>
+  <div class="seg" id="ttl">
+    <button data-s="300">5 min</button><button data-s="900" class="on">15 min</button>
+    <button data-s="1800">30 min</button><button data-s="3600">1 h</button>
+  </div>
+  <button class="btn danger" id="clearAll">Back to real sensors (all)</button>
+  <span id="err"></span>
+</header>
+<main id="rooms"></main>
+<div class="hint">Something must decide, or nothing switches: the normal service (rules + AI), or the rules alone
+  (pi/automation.py --no-ai). A wall switch you press = hands off that device for 2 h. The time counts again from each
+  change; at the end each room is back to its real sensors by itself.</div>
+<script>
+let ttl = 900, rooms = [], dragging = null;
+const $ = (s, el = document) => el.querySelector(s);
+
+document.querySelectorAll('#ttl button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('#ttl button').forEach(x => x.classList.toggle('on', x === b));
+  ttl = +b.dataset.s;
+});
+
+async function send(body) {
+  try {
+    const r = await fetch('/api/sim', {method: 'POST', headers: {'Content-Type': 'application/json'},
+                                       body: JSON.stringify(body)});
+    const j = await r.json();
+    $('#err').textContent = j.error || '';
+  } catch (e) { $('#err').textContent = 'the Pi does not answer'; }
+  setTimeout(load, 400);
+}
+const sim = (room, kv) => send({node: room.node, room: room.id, ttl_s: ttl, ...kv});
+
+$('#clearAll').onclick = () => [...new Set(rooms.map(r => r.node))].forEach(n => send({node: n, clear: true}));
+
+const fmt = (k, v) => v == null ? '–' : k === 'temp' ? v.toFixed(1) + ' °C' : k === 'hum' ? Math.round(v) + ' %'
+                    : k === 'lux' ? Math.round(v) + ' lx' : (v >= .5 ? 'someone' : 'nobody');
+const mins = s => s >= 60 ? Math.ceil(s / 60) + ' min left' : s + ' s left';
+
+function presenceRow(room) {
+  const set = room.sim?.set || {}, has = room.kinds.includes('mmwave') ? 'mmwave' : 'pir';
+  const chosen = has in set ? set[has] : null;
+  const now = room.now[has];
+  const div = document.createElement('div');
+  div.className = 'row';
+  if (room.doorway) {
+    div.innerHTML = `<div class="head"><span class="lbl">Door (FC-51)</span>
+        <span class="val">${chosen == null ? 'real' : (chosen ? 'passing…' : 'chosen: nobody')}</span>
+        <span class="real">${chosen == null ? '' : 'sensor now: ' + fmt('pir', room.sim?.real?.pir)}</span></div>
+      <div class="seg"><button data-a="pass">Walk through the door</button><button data-a="real">Real</button></div>`;
+    $('[data-a=pass]', div).onclick = () => { sim(room, {pir: 1}); setTimeout(() => sim(room, {pir: 0}), 2500); };
+  } else {
+    div.innerHTML = `<div class="head"><span class="lbl">Person</span>
+        <span class="val">${fmt('pir', chosen == null ? now : chosen)}</span>
+        <span class="real">${chosen == null ? 'real sensor' : 'sensor now: ' + fmt('pir', room.sim?.real?.[has])}</span></div>
+      <div class="seg"><button data-a="in" class="${chosen === 1 ? 'on' : ''}">Someone in</button>
+        <button data-a="out" class="${chosen === 0 ? 'on' : ''}">Empty</button>
+        <button data-a="real" class="${chosen == null ? 'on' : ''}">Real</button></div>`;
+    $('[data-a=in]', div).onclick = () => sim(room, {presence: 1});
+    $('[data-a=out]', div).onclick = () => sim(room, {presence: 0});
+  }
+  $('[data-a=real]', div).onclick = () => sim(room, {presence: null});
+  return div;
+}
+
+function sliderRow(room, kind, label, min, max, step, presets) {
+  const set = room.sim?.set || {}, chosen = kind in set ? set[kind] : null;
+  const shown = chosen == null ? room.now[kind] : chosen;
+  const div = document.createElement('div');
+  div.className = 'row';
+  div.innerHTML = `<div class="head"><span class="lbl">${label}</span><span class="val num">${fmt(kind, shown)}</span>
+      <span class="real num">${chosen == null ? 'real sensor' : 'sensor now: ' + fmt(kind, room.sim?.real?.[kind])}</span></div>
+    <input type="range" min="${min}" max="${max}" step="${step}" value="${shown ?? min}">
+    <div class="seg">${presets.map(([n, v]) => `<button data-v="${v}">${n}</button>`).join('')}
+      <button data-v="real" class="${chosen == null ? 'on' : ''}">Real</button></div>`;
+  const range = $('input', div), val = $('.val', div);
+  range.oninput = () => { dragging = room.id + kind; val.textContent = fmt(kind, +range.value); };
+  range.onchange = () => { dragging = null; sim(room, {[kind]: +range.value}); };
+  div.querySelectorAll('[data-v]').forEach(b => b.onclick = () =>
+    sim(room, {[kind]: b.dataset.v === 'real' ? null : +b.dataset.v}));
+  return div;
+}
+
+function render() {
+  if (dragging) return;                       // do not move a slider under the finger
+  const main = $('#rooms');
+  main.innerHTML = '';
+  if (!rooms.length) main.innerHTML = '<div class="card">No room yet: is mqtt_ingest running on the Pi?</div>';
+  for (const room of rooms) {
+    const card = document.createElement('section');
+    card.className = 'card' + (room.sim ? ' sim' : '');
+    card.innerHTML = `<h2>${room.name}
+        <span class="pill">${room.node}</span>
+        ${room.online ? '' : '<span class="pill off">offline</span>'}
+        ${room.sim ? '<span class="pill sim">SIMULATED</span>' : ''}
+        ${room.sim ? `<span class="left">${mins(room.sim.left_s)}</span>` : ''}</h2>`;
+    if (room.kinds.includes('mmwave') || room.kinds.includes('pir')) card.append(presenceRow(room));
+    if (room.kinds.includes('lux')) card.append(sliderRow(room, 'lux', 'Light', 0, 1000, 10,
+                                                          [['Night', 10], ['Evening', 80], ['Day', 400]]));
+    if (room.kinds.includes('temp')) card.append(sliderRow(room, 'temp', 'Temperature', 10, 40, .5,
+                                                           [['Cool', 22], ['Hot', 30]]));
+    if (room.sim) {
+      const b = document.createElement('div');
+      b.className = 'row';
+      b.innerHTML = '<button class="btn">Back to real sensors</button>';
+      $('button', b).onclick = () => send({node: room.node, room: room.id, clear: true});
+      card.append(b);
+    }
+    const devs = document.createElement('div');
+    devs.className = 'devs';
+    devs.innerHTML = room.devices.map(d => `<span class="dev ${d.v ? 'on' : ''} ${d.icon === 'fan' ? 'fan' : ''}">
+        ${d.name}: ${d.v == null ? '–' : d.v ? 'on' + (d.level != null ? ' ' + d.level + '%' : '') : 'off'}</span>`).join('');
+    card.append(devs);
+    main.append(card);
+  }
+}
+
+async function load() {
+  try {
+    const j = await (await fetch('/api/state')).json();
+    rooms = j.rooms;
+    render();
+  } catch (e) { $('#err').textContent = 'the Pi does not answer'; }
+}
+load();
+setInterval(load, 1500);
+</script>
+</body>
+</html>

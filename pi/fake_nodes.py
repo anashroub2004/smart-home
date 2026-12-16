@@ -57,6 +57,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from door_guard import DoorGuard  # noqa: E402
 import mqtt_auth  # noqa: E402
+import sensor_sim  # noqa: E402
 
 try:
     import paho.mqtt.client as mqtt
@@ -362,6 +363,8 @@ class FakeNode:
         self.muted = False                  # "mute": still online and sending readings, but ignores every order
         self.client = None
         self.guard = None                   # the door's own lockout (only the node with a lock)
+        self.sims, self.real = {}, {}       # sensor simulation (pi/sensor_sim.py): chosen values, real readings
+        self.sim_sent = 0.0                 # when sim/state went out last
         if self.lock_dev():
             self.guard = DoorGuard(clock=getattr(world, "now", time.time), path=Path(args.flash) / f"{name}.json")
 
@@ -410,6 +413,8 @@ class FakeNode:
         self.sent.clear()                                   # send everything again after a reconnect
         self.publish(f"home/{self.name}/status", "online", retain=True, force=True)
         client.subscribe(f"home/{self.name}/config", qos=1)  # once: re-subscribing would get the retained copy again
+        client.subscribe(f"home/{self.name}/sim", qos=1)
+        self.publish_sim_state()                           # {} after a restart: a node forgets its simulations
         self.subscribe_devices(client)
         for dev in self.devices:                           # tell the Pi what everything is doing right now
             self.publish_state(dev)
@@ -447,6 +452,13 @@ class FakeNode:
             self.publish(f"home/{self.name}/config/ack", json.dumps({"version": self.version}), force=True)
         elif self.muted:
             say(self.name, "!!", msg.topic, "ignored (muted: the node hangs)")
+        elif msg.topic == f"home/{self.name}/sim":
+            with self.lock:
+                changed = sensor_sim.apply(self.sims, body, self.room_kinds())
+            if changed:
+                say(self.name, "**", "sensor sim", json.dumps(self.sims))
+                self.publish_sim_state()
+                self.tick()                                 # the chosen values go out now, not in a few seconds
         elif msg.topic == "home/door/open":
             if self.guard:
                 self.guard.opened_remotely()                # the owner in the app: opens even during a lockout
@@ -569,8 +581,33 @@ class FakeNode:
             say(self.name, "**", "keypad locked", f"{self.guard.status()['left_s']} s left - attempt refused")
 
     # ------------------------------------------------ sensors (called every few seconds)
+    def room_kinds(self):
+        """The sensors each of my rooms really has (a simulation can only choose those)."""
+        return {rid: {k for k in ("temp", "hum", "lux") if k in (rc.get("sensors") or [])} | set(presence_sensors(rc))
+                for rid, rc in self.rooms.items()}
+
+    def publish_sim_state(self):
+        if not self.client:
+            return
+        body = sensor_sim.state(self.sims, self.real)
+        self.client.publish(f"home/{self.name}/sim/state", json.dumps(body), qos=1, retain=True)
+        self.sim_sent = time.time()
+
+    def sim_value(self, rid, kind, real):
+        """The value to send: the simulated one while it runs, else the real reading."""
+        self.real.setdefault(rid, {})[kind] = real
+        chosen = (self.sims.get(rid) or {}).get("set") or {}
+        return chosen.get(kind, real)
+
     def tick(self):
         w = self.world
+        if self.sims:
+            with self.lock:
+                ended = sensor_sim.expire(self.sims)
+            if ended:
+                say(self.name, "**", "sensor sim over", ", ".join(ended))
+            if ended or time.time() - self.sim_sent >= sensor_sim.STATE_EVERY_S:
+                self.publish_sim_state()
         for rid, rc in self.rooms.items():
             sensors = rc.get("sensors") or []
             fmt = {"temp": lambda v: f"{v:.1f}", "hum": lambda v: f"{v:.0f}",
@@ -578,11 +615,11 @@ class FakeNode:
             # retained: a service that starts later knows every reading at once (no minute of "getting to know")
             for kind in ("temp", "hum", "lux"):
                 if kind in sensors:
-                    v = w.reading(self, rid, kind)
+                    v = self.sim_value(rid, kind, w.reading(self, rid, kind))
                     if v is not None:
                         self.publish(f"home/{rid}/{kind}", fmt[kind](v), retain=True)
             for s in presence_sensors(rc):
-                v = w.reading(self, rid, s)
+                v = self.sim_value(rid, s, w.reading(self, rid, s))
                 if v is not None:
                     self.publish(f"home/{rid}/{s}", str(int(v)), retain=True)
         if self.guard:

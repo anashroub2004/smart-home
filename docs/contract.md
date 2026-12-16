@@ -233,6 +233,8 @@
 | `home/<node>/status` | LWT | `online` / `offline` (retained) |
 | `home/<node>/config` | Pi → ESP32 | غرف هذه العقدة فقط من `/config` مع رقم النسخة (retained) — الشكل تحت الجدول |
 | `home/<node>/config/ack` | ESP32 → Pi | `{"version":3}` → يُكتب في `/nodes/<node>/config_version` |
+| `home/<node>/sim` | Pi → ESP32 | **محاكاة الحساسات على المجسّم الحقيقي (2026-12-16):** `{"room":"living","lux":20,"presence":1,"ttl_s":900}` — غير retained. لكل نوع (`temp` `hum` `lux` `mmwave` `pir`): رقم = أرسل هذا بدل الحساس، `null` = الحساس الحقيقي من جديد، غير موجود = بلا تغيير. `presence` = `mmwave` و`pir` معاً (والاسم الصريح يغلب). `ttl_s` (افتراضياً 900، أقصى 3600) من الآن للغرفة كلها، وبعدها تعود العقدة لحساساتها **وحدها** (حتى بلا Pi). `{"room":"living","clear":true}` لغرفة، `{"clear":true}` لكل غرف العقدة. العقدة ترسل القيمة المختارة **على نفس المواضيع** `home/<room>/<kind>`، فلا يتغيّر شيء آخر في البيت. المرجع: `pi/sensor_sim.py` |
+| `home/<node>/sim/state` | ESP32 → Pi | retained: `{"living":{"set":{"lux":20,"mmwave":1,"pir":1},"real":{"lux":90,"mmwave":1,"pir":0},"left_s":840}}`، و`{}` = لا محاكاة (بعد كل إعادة تشغيل). عند كل تغيير وكل 30 ث أثناء المحاكاة. **`mqtt_ingest` لا يسجّل القيم المحاكاة في SQLite** (ولا `occ` الغرفة وأجهزتها أثناءها): الـ AI لا يتعلم منها. القواعد والتطبيق يتصرفون عليها عادياً |
 
 **شكل `home/<node>/config` (2026-10-21):** الغرف التي `node` فيها = هذه العقدة، كما هي في `/config` (بأجهزتها وحساساتها و`hw`)، و`version` من `/config/version`:
 
@@ -252,7 +254,7 @@
 | المستخدم | يكتب | يقرأ |
 |---|---|---|
 | `hub` (خدمات الـ Pi الأربع) | `home/#` و`hub/#` | `home/#` و`hub/#` |
-| `<node>` (اسم العقدة في `/config/nodes`) | `home/<room>/#` لغرفه، `home/<node>/status` (والوصية LWT)، `home/<node>/config/ack` | `home/<room>/+/set` لغرفه، `home/<node>/config` |
+| `<node>` (اسم العقدة في `/config/nodes`) | `home/<room>/#` لغرفه، `home/<node>/status` (والوصية LWT)، `home/<node>/config/ack`، `home/<node>/sim/state` | `home/<room>/+/set` لغرفه، `home/<node>/config`، `home/<node>/sim` |
 | عقدة الباب (فيها جهاز `lock`) — إضافة | `home/door/event` | `home/door/open` |
 | عقدة العدّاد الرئيسي (`0x44` في `i2c`) — إضافة | `home/hub/power` | |
 

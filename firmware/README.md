@@ -48,6 +48,7 @@ firmware/
 - **أطراف ثابتة** (`reserved_pins`): DHT11 4، الرادار 16/17، FC-51 غرفة الرادار 18، FC-51 الغرفة الأخرى 34، I2C 21/22. حساس الضوء يُكتشف من عنوانه (0x23 أو 0x39). العدّاد الرئيسي = INA226 على 0x44 إن وُجد.
 - **من `/config`:** لكل جهاز `hw.out` (`relay`/`servo`/`pwm`) و`pin` و`button` و`ina`، ومستويات `caps.level.steps`.
 - **الطاقة:** `power` عند تغيّر أكثر من 5% وكل 60 ثانية. أجهزة `energy: "estimate"` ترسل `watts` المقدّرة (مثل `pi/fake_nodes.py`).
+- **محاكاة الحساسات (2026-12-16):** على `home/<node>/sim` يختار الـ Pi ما يقوله حساس غرفة لمدة (`pi/sim_panel.py`)، فترسل العقدة القيمة المختارة بدل القراءة على نفس المواضيع، وتنشر `home/<node>/sim/state`. تنتهي وحدها بعد `ttl_s`، وإعادة التشغيل تنسى كل محاكاة. الـ Serial يكتب `sim: living for 900 s` ثم `sim: living over (real sensors)`.
 
 **فحص على اللوحة (بالترتيب):**
 1. Serial Monitor يكتب `MQTT connected as living` ثم `config v2: 2 rooms, 3 devices` (bedroom: `2 rooms, 4 devices`).

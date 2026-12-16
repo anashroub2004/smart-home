@@ -10,6 +10,9 @@
 //   Light sensor found by its address (BH1750 0x23 or TSL2561 0x39). INA226 0x44 = the main meter (whole house).
 // From /config: each device's hw {"out": relay|servo|pwm, "pin", "button", "ina"}.
 //
+// Sensor simulation (pi/sensor_sim.py, docs/contract.md): on home/<node>/sim the Pi chooses what a room's sensors
+// say for a while (dark, someone inside, 30 C); the node sends that instead of the real reading until the time is up.
+//
 // Copy secrets.example.h to secrets.h and fill it in (NODE_NAME, Wi-Fi, Pi address, MQTT password).
 
 #include "secrets.h"
@@ -39,6 +42,10 @@ const uint32_t FC51_HOLD_MS    = 30000;   // motion stays 1 this long after the 
 const uint32_t RETRY_MS        = 5000;    // MQTT reconnect
 const uint16_t KEEPALIVE_S     = 10;      // the broker sends our last will ~15 s after we vanish
 
+const uint32_t SIM_TTL_MS      = 900000;  // a sensor simulation lasts 15 min unless the Pi says otherwise
+const uint32_t SIM_MAX_MS      = 3600000; // and never more than an hour
+const uint32_t SIM_STATE_MS    = 30000;   // while one runs, its state (time left) goes out this often
+
 const int MAX_DEV = 8, MAX_ROOMS = 4, MAX_STEPS = 6, MAX_SENT = 32;
 
 // ------------------------------------------------------------------ what /config gives us
@@ -60,11 +67,22 @@ struct Dev {
   bool raw = HIGH, stable = HIGH; uint32_t tRaw = 0;
 };
 
+enum Kind { K_TEMP, K_HUM, K_LUX, K_MMWAVE, K_PIR, N_KIND };
+const char* KIND_NAME[N_KIND] = {"temp", "hum", "lux", "mmwave", "pir"};
+
 struct Room {
   String id;
   bool temp = false, hum = false, lux = false, mmwave = false, pir = false;
   int motionPin = -1;
   bool pirSent = false;             // a 0 went out since the last connect
+  // sensor simulation: the chosen value of each kind (simHas), until simUntil; real = the last real reading
+  bool simHas[N_KIND] = {false, false, false, false, false};
+  float simV[N_KIND], real[N_KIND] = {NAN, NAN, NAN, NAN, NAN};
+  uint32_t simUntil = 0;
+  bool has(int k) const { return k == K_TEMP ? temp : k == K_HUM ? hum : k == K_LUX ? lux : k == K_MMWAVE ? mmwave : pir; }
+  bool simOn() const { for (int k = 0; k < N_KIND; k++) if (simHas[k]) return true; return false; }
+  void simClear() { for (int k = 0; k < N_KIND; k++) simHas[k] = false; }
+  float out(int k, float r) { real[k] = r; return simHas[k] ? simV[k] : r; }   // what to send
 };
 
 Dev devs[MAX_DEV];  int nDev = 0;
@@ -267,6 +285,13 @@ bool loadConfig(const char* json, size_t len) {
     devs[i].dirty = true;
   }
   nDev = nn;
+  for (int i = 0; i < nnr; i++) {
+    for (int j = 0; j < nRoom; j++)                 // a room we already simulate keeps its simulation
+      if (rooms[j].id == nr[i].id) {
+        for (int k = 0; k < N_KIND; k++) { nr[i].simHas[k] = rooms[j].simHas[k] && nr[i].has(k); nr[i].simV[k] = rooms[j].simV[k]; }
+        nr[i].simUntil = rooms[j].simUntil;
+      }
+  }
   for (int i = 0; i < nnr; i++) rooms[i] = nr[i];
   nRoom = nnr;
   cfgVersion = cfg["version"] | -1L;
@@ -311,6 +336,78 @@ void subscribeDevices() {
     if (devs[i].writable) mqtt.subscribe(T(devs[i].room + "/" + devs[i].id + "/set").c_str(), 1);
 }
 
+// ------------------------------------------------------------------ sensor simulation (pi/sensor_sim.py)
+bool readNow = false;                       // send the readings at the next loop, not in up to 5 s
+
+void publishSimState() {
+  if (!mqtt.connected()) return;
+  JsonDocument s; s.to<JsonObject>();
+  uint32_t now = millis();
+  for (int i = 0; i < nRoom; i++) {
+    Room& R = rooms[i];
+    if (!R.simOn()) continue;
+    JsonObject r = s[R.id].to<JsonObject>();
+    JsonObject set = r["set"].to<JsonObject>(), real = r["real"].to<JsonObject>();
+    for (int k = 0; k < N_KIND; k++) {
+      if (!R.simHas[k]) continue;
+      if (k >= K_MMWAVE) set[KIND_NAME[k]] = (int)R.simV[k]; else set[KIND_NAME[k]] = R.simV[k];
+      if (!isnan(R.real[k])) { if (k >= K_MMWAVE) real[KIND_NAME[k]] = (int)R.real[k]; else real[KIND_NAME[k]] = R.real[k]; }
+    }
+    r["left_s"] = (int32_t)(R.simUntil - now) > 0 ? (R.simUntil - now) / 1000 : 0;
+  }
+  String out; serializeJson(s, out);
+  mqtt.publish(T(NODE + "/sim/state").c_str(), out.c_str(), true);
+  Serial.printf("-> %s %s\n", T(NODE + "/sim/state").c_str(), out.c_str());
+}
+
+// {"room":"living","lux":20,"presence":1,"ttl_s":900}: a number = send this, null = the real sensor again,
+// missing = unchanged; {"room":"living","clear":true} / {"clear":true} = back to the real sensors
+void simSet(Room& R, int k, JsonVariantConst v) {
+  if (!R.has(k)) return;                                   // only sensors the room really has
+  if (v.isNull()) { R.simHas[k] = false; return; }
+  if (!v.is<float>()) return;                              // a number (bool / text: ignored)
+  float x = v.as<float>();
+  R.simV[k] = k >= K_MMWAVE ? (x >= 0.5 ? 1 : 0) : x;
+  R.simHas[k] = true;
+}
+
+void onSim(JsonVariantConst b) {
+  JsonObjectConst o = b.as<JsonObjectConst>();
+  if (o.isNull()) return;
+  String rid = o["room"] | "";
+  if (o["clear"] | false) {
+    for (int i = 0; i < nRoom; i++) if (!rid.length() || rooms[i].id == rid) rooms[i].simClear();
+  } else {
+    int i = 0;
+    while (i < nRoom && rooms[i].id != rid) i++;
+    if (i == nRoom) { Serial.printf("sim: no room %s on this node - ignored\n", rid.c_str()); return; }
+    Room& R = rooms[i];
+    for (JsonPairConst kv : o)                             // "presence" = mmwave + pir ...
+      if (String(kv.key().c_str()) == "presence") { simSet(R, K_MMWAVE, kv.value()); simSet(R, K_PIR, kv.value()); }
+    for (JsonPairConst kv : o)                             // ... and a kind given by name wins
+      for (int k = 0; k < N_KIND; k++)
+        if (String(kv.key().c_str()) == KIND_NAME[k]) simSet(R, k, kv.value());
+    uint32_t ttl = (uint32_t)(o["ttl_s"] | (long)(SIM_TTL_MS / 1000)) * 1000UL;
+    R.simUntil = millis() + constrain(ttl, 1000UL, SIM_MAX_MS);
+  }
+  for (int i = 0; i < nRoom; i++)
+    if (rooms[i].simOn()) Serial.printf("sim: %s for %lu s\n", rooms[i].id.c_str(), (rooms[i].simUntil - millis()) / 1000);
+  publishSimState();
+  readNow = true;
+}
+
+void simTick() {
+  static uint32_t tState = 0;
+  bool any = false, ended = false;
+  for (int i = 0; i < nRoom; i++) {
+    Room& R = rooms[i];
+    if (!R.simOn()) continue;
+    if ((int32_t)(millis() - R.simUntil) >= 0) { R.simClear(); ended = true; Serial.printf("sim: %s over (real sensors)\n", R.id.c_str()); }
+    else any = true;
+  }
+  if (ended || (any && millis() - tState >= SIM_STATE_MS)) { tState = millis(); publishSimState(); readNow = readNow || ended; }
+}
+
 void onMessage(char* topic, byte* payload, unsigned int len) {
   String t = topic;
   Serial.printf("<- %s (%u bytes)\n", topic, len);
@@ -331,6 +428,12 @@ void onMessage(char* topic, byte* payload, unsigned int len) {
       subscribeDevices();
     }
     pub(T(NODE + "/config/ack"), String("{\"version\":") + cfgVersion + "}", false, true);
+    return;
+  }
+  if (t == T(NODE + "/sim")) {
+    JsonDocument body;                                     // const char*: ArduinoJson copies (we publish after)
+    if (deserializeJson(body, (const char*)payload, len)) { Serial.println("sim: not JSON - ignored"); return; }
+    onSim(body.as<JsonVariantConst>());
     return;
   }
   if (!t.endsWith("/set")) return;
@@ -362,6 +465,8 @@ void netPoll() {
     for (int i = 0; i < nRoom; i++) rooms[i].pirSent = false;
     pub(status, "online", true, true);
     mqtt.subscribe(T(NODE + "/config").c_str(), 1);         // retained: the Pi's copy arrives at once
+    mqtt.subscribe(T(NODE + "/sim").c_str(), 1);
+    publishSimState();                                      // {} after a boot: a restart forgets every simulation
     subscribeDevices();
     xSemaphoreTake(mtx, portMAX_DELAY);
     for (int i = 0; i < nDev; i++) devs[i].dirty = true;    // tell the Pi what everything is doing now
@@ -423,14 +528,16 @@ void readSensors() {
   for (int i = 0; i < nRoom; i++) {
     Room& R = rooms[i];
     String base = T(R.id + "/");
+    // each value: the real reading, or the simulated one while a sensor simulation runs (Room::out)
     if (R.temp || R.hum) { t = dht.readTemperature(); h = dht.readHumidity(); }
-    if (R.temp && !isnan(t)) pub(base + "temp", String(t, 1), true);
-    if (R.hum && !isnan(h))  pub(base + "hum", String(h, 0), true);
-    if (R.lux) { lux = readLux(); if (!isnan(lux)) pub(base + "lux", String(lround(lux / 10) * 10), true); }
-    if (R.mmwave && ldAlive) pub(base + "mmwave", ldState ? "1" : "0", true);
+    if (R.temp) { float v = R.out(K_TEMP, t); if (!isnan(v)) pub(base + "temp", String(v, 1), true); }
+    if (R.hum)  { float v = R.out(K_HUM, h);  if (!isnan(v)) pub(base + "hum", String(v, 0), true); }
+    if (R.lux)  { lux = readLux(); float v = R.out(K_LUX, lux); if (!isnan(v)) pub(base + "lux", String(lround(v / 10) * 10), true); }
+    if (R.mmwave) { float v = R.out(K_MMWAVE, ldAlive ? (ldState ? 1 : 0) : NAN); if (!isnan(v)) pub(base + "mmwave", v ? "1" : "0", true); }
     if (R.pir) {
       bool m = R.motionPin >= 0 && motionOn(R.motionPin);
       if (R.mmwave) m = m || (ldAlive && (ldState & 1));   // the radar's "moving target" counts as pir too
+      m = R.out(K_PIR, m ? 1 : 0) >= 0.5;
       // after a boot or a reconnect the first pir is always 0: the Pi counts every 0 -> 1 as a new pass
       if (!R.pirSent) { if (pub(base + "pir", "0", true, true)) R.pirSent = true; continue; }
       pub(base + "pir", m ? "1" : "0", true);
@@ -500,9 +607,10 @@ void loop() {
   motionPoll();
   netPoll();
   publishStates();
+  simTick();
   static uint32_t tRead = 0;
-  if (millis() - tRead >= SENSOR_EVERY_MS) {
-    tRead = millis();
+  if (readNow || millis() - tRead >= SENSOR_EVERY_MS) {
+    tRead = millis(); readNow = false;
     readSensors();
     readPower();
   }
