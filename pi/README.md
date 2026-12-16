@@ -44,6 +44,7 @@ sudo bash pi/deploy/install.sh --key /path/to/ai-home-key.json
 | العقد الوهمية على الـ Pi | `python pi/fake_nodes.py --auth mqtt-users.txt` (نسخة من الملف) |
 | **فحص القطع** (كل حساس وجهاز، وأين الخلل) | `sudo /opt/smart-home/.venv/bin/python pi/hw_check.py` من `~/smart-home` — دقيقتان تقريباً. `--no-devices` = قراءات فقط، `--node bedroom` = عقدة واحدة، `--only-i2c` = قطع I2C فقط (تُرجَع واحدة واحدة إذا كان الخط كله واقفاً) |
 | **محاكاة الحساسات** (ليل، شخص دخل، 30°C) على المجسّم | `sudo /opt/smart-home/.venv/bin/python pi/sim_panel.py` من `~/smart-home`، ثم افتح `http://<عنوان الـ Pi>:8766` من اللابتوب أو الموبايل. شيء يجب أن يقرر: الخدمة العادية، أو القواعد وحدها: `sudo -u smarthome bash -c 'set -a; . /etc/smart-home/mqtt.env; [ -f /etc/smart-home/smart-home.env ] && . /etc/smart-home/smart-home.env; cd /opt/smart-home && .venv/bin/python pi/automation.py --no-ai $FIREBASE_ARGS'` |
+| **فحص القرارات بالمحاكاة** (نهار+شخص = مطفي، ليل+شخص = يضوي، المطبخ مع الرادار وبدونه) | `sudo /opt/smart-home/.venv/bin/python pi/sim_check.py` من `~/smart-home` — 4 دقائق تقريباً، PASS/FAIL لكل حالة و**من قرّر** (`rule` / `ai` / `button`). `--long` = يفحص الإطفاء بعد 10 دقائق فراغ |
 
 كل خدمة **تبدأ مع الـ Pi بلا انتظار الإنترنت**، وتعود بعد 5 ث إن توقفت (ولا تستسلم أبداً).
 
