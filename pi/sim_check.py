@@ -164,6 +164,12 @@ def main():
     t0 = time.monotonic()
     c.sim(KITCHEN, presence=1)
     c.expect_on("kitchen entry (radar saw you)", KITCHEN, KLIGHT, t0)
+    t0 = time.monotonic()
+    print("   you stay in the kitchen 30 s ...", flush=True)
+    time.sleep(30)
+    off = [s for s in c.switches(KITCHEN, KLIGHT, t0) if s[0] == 0]
+    c.result("kitchen light stays on while you are there", not off,
+             f"switched OFF by '{off[0][1]}' with you inside" if off else "stayed on for 30 s")
 
     c.say("== 5. kitchen sensor fires, nobody near the radar for 70 s -> stays off (a false detection)")
     c.sim(KITCHEN, presence=0)

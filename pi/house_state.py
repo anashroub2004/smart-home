@@ -209,9 +209,12 @@ class HouseState:
         room, v = self.rooms[rid], int(value >= 0.5)
         if kind == "mmwave" and (v or room.get("mmwave")):
             room["_radar_at"] = self.clock()            # last moment the radar saw someone (confirm_with)
+        if kind == "pir" and not v:
+            room["_moving"] = False
         if kind == "pir" and v and not self.confirmed(rid):
             room["_unconfirmed_at"] = self.clock()      # FC-51 with nobody near the radar: not an entry
         elif kind == "pir" and v:
+            room["_moving"] = True
             if not room.get("pir") and room.get("mmwave") is None:
                 self.on_pass(rid)               # a new detection in a room without a radar
             room["_motion"] = self.clock()
@@ -265,7 +268,9 @@ class HouseState:
             hold = float(rc.get("pir_hold_s", self.th.get("pir_hold_s", PIR_HOLD_S)))
             if self.hold_s is not None:                 # test: automation.py --empty-off-s
                 hold = self.hold_s
-            occ, by = int(self.clock() - room.get("_motion", 0) < hold), "pir"
+            # someone is there while the sensor says 1 (a real FC-51: 30 s, far below the hold; the simulation
+            # can hold it at 1 for minutes), and for the hold after the last detection
+            occ, by = int(bool(room.get("_moving")) or self.clock() - room.get("_motion", 0) < hold), "pir"
         if occ != room.get("occ"):
             room["occ"], room["occ_since"] = occ, now_ms(self.clock)
             if occ:
