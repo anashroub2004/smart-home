@@ -14,6 +14,8 @@ Standard library only.
 import json
 import time
 
+import sensor_sim
+
 SENSORS = ("temp", "hum", "lux")
 PRESENCE = ("mmwave", "pir")
 PIR_HOLD_S = 300          # default for thresholds.pir_hold_s
@@ -77,6 +79,8 @@ class HouseState:
         self.clock = clock          # time.time, or the shared test clock (pi/hub_clock.py, --sim-clock)
         self.rooms, self.devices, self.nodes = {}, {}, {}
         self.hub = {"w": None, "at": 0.0}   # the main meter (INA226 0x44 after the 5V supply, on the bedroom node)
+        self.sims = {}                      # node -> its home/<node>/sim/state (pi/sensor_sim.py)
+        self.sim_keys, self.sim_rooms = set(), set()
         self.load_config(config)
 
     # ------------------------------------------------------------------ /config: what exists, which node
@@ -120,6 +124,8 @@ class HouseState:
         elif len(p) == 4 and p[1] in self.nodes and p[2:] == ["config", "ack"]:
             self.nodes[p[1]]["version"] = json.loads(payload).get("version")
             self.l.config_ack(p[1], self.nodes[p[1]]["version"])
+        elif len(p) == 4 and p[1] in self.nodes and p[2:] == ["sim", "state"]:
+            self.on_sim_state(p[1], json.loads(payload) if payload.strip() else {})
         elif len(p) == 3 and p[1] == "door" and p[2] == "event":
             self.l.door_event(json.loads(payload))
         elif p == ["home", "hub", "power"]:
@@ -139,6 +145,25 @@ class HouseState:
         else:
             return False            # config we sent, /set and door/open from other services
         return True
+
+    def on_sim_state(self, node, body):
+        """A node says which of its sensors send chosen values (a test on the real mockup, pi/sensor_sim.py)."""
+        self.sims[node] = body if isinstance(body, dict) else {}
+        keys, rooms = set(), set()
+        for b in self.sims.values():
+            k, r = sensor_sim.simulated(b)
+            keys |= k
+            rooms |= r
+        self.sim_keys, self.sim_rooms = keys, rooms
+
+    def is_simulated(self, key):
+        """A SQLite key whose value comes from a sensor simulation (or a device in a simulated room, switched
+        because of it): the AI must not learn from it."""
+        if key in self.sim_keys:
+            return True
+        if key.startswith(("device/", "power/")):
+            return self.dev_room.get(key.split("/", 1)[1]) in self.sim_rooms
+        return False
 
     def on_status(self, node, payload):
         online = payload.strip() == "online"

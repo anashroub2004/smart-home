@@ -158,6 +158,8 @@ class Ingest(house_state.Listener):
 
     # ------------------------------------------------------------------ what changed (house_state.Listener)
     def reading(self, key, value):
+        if self.house.is_simulated(key):        # a sensor simulation on the mockup: the AI must not learn it
+            return
         self.recorder.observe({key: value}, ts=self.clock())
 
     def room_changed(self, rid):
@@ -218,7 +220,8 @@ class Ingest(house_state.Listener):
     def snapshot(self):
         """All current values once a minute: the Recorder decides what is new (its 15-min heartbeat)."""
         with self.lock:
-            self.recorder.observe(self.house.values(), ts=self.clock())
+            vals = {k: v for k, v in self.house.values().items() if not self.house.is_simulated(k)}
+            self.recorder.observe(vals, ts=self.clock())
 
     def flush(self):
         """Send what changed to /home_state + /nodes in one go. -> False when Firebase cannot be reached: the

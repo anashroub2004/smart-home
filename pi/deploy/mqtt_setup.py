@@ -57,7 +57,8 @@ def acl_text(config):
         rooms_of.setdefault(room.get("node"), []).append((rid, room))
     for node in sorted(config.get("nodes") or {}):
         lines += [f"user {node}", f"topic write home/{node}/status", f"topic write home/{node}/config/ack",
-                  f"topic read home/{node}/config"]
+                  f"topic read home/{node}/config",
+                  f"topic read home/{node}/sim", f"topic write home/{node}/sim/state"]   # sensor simulation
         if "0x44" in ((config.get("nodes") or {}).get(node) or {}).get("i2c", []):
             lines.append("topic write home/hub/power")              # the main meter (INA226 0x44) is on this node
         for rid, room in sorted(rooms_of.get(node, [])):

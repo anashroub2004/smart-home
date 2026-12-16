@@ -175,6 +175,15 @@ def load_house(bus, args):
     return nodes, seed
 
 
+def sim_state(bus, node):
+    """The node's sensor simulation (pi/sensor_sim.py): {room: {"set", "real", "left_s"}}, {} = none."""
+    try:
+        body = json.loads(bus.last(f"home/{node}/sim/state") or "{}")
+    except ValueError:
+        return {}
+    return {r: s for r, s in body.items() if isinstance(s, dict) and s.get("set")} if isinstance(body, dict) else {}
+
+
 def node_i2c(seed, node):
     return ((seed or {}).get("nodes") or {}).get(node, {}).get("i2c") or []
 
@@ -416,6 +425,13 @@ def main():
                     "(WiFi status 1 = network not found, MQTT rc=5 = wrong password)")
             continue
         rep.add(OK, "node", "online")
+        sim = sim_state(bus, node)
+        if sim:
+            rep.add(WARN, "sensor sim", "; ".join(
+                f"{rid}: " + ", ".join(f"{k}={v:g}" for k, v in (s.get("set") or {}).items())
+                + f" ({int(s.get('left_s') or 0) // 60} min left)" for rid, s in sim.items()),
+                "these rooms send CHOSEN values, not their sensors': end it (pi/sim_panel.py, Back to real) "
+                "and check again")
         came, went = reconnects(bus, node, t0)
         if came or went:
             rep.add(FAIL, "node power", f"the board dropped out {max(came, went)} time(s) during the check",
