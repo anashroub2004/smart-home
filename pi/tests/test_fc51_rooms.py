@@ -112,6 +112,19 @@ class Fc51RoomsTest(unittest.TestCase):
         self.assertLess(empty.get("kitchen", 0), EMPTY_OFF_S)
 
 
+class KitchenLightSensorTest(unittest.TestCase):
+    def test_the_kitchen_uses_the_living_room_sensor_whatever_the_key_order(self):
+        """Firebase sorts the /config keys: "bedroom" comes first, and the kitchen read the bedroom's 250 lx."""
+        cfg = json.loads(json.dumps(CONFIG))
+        cfg["rooms"] = dict(sorted(cfg["rooms"].items()))
+        hs = house_state.HouseState(cfg, clock=lambda: 0.0)
+        hs.handle("home/bedroom/lux", "250")
+        hs.handle("home/living/lux", "10")
+        self.assertEqual(house_state.lux_sources(cfg, "kitchen")[0], "living")
+        self.assertEqual(hs.room_lux("kitchen"), 10)
+        self.assertEqual(hs.room_lux("bathroom"), 0)              # windowless
+
+
 class KitchenNeedsTheRadarTest(Fc51RoomsTest):
     """seed 6 (2026-12-16): the kitchen's FC-51 counts only if the living room radar saw someone in the last 60 s."""
 
