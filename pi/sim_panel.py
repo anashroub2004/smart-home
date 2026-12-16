@@ -130,6 +130,21 @@ class House:
                     })
         return sorted(out, key=lambda r: (r["order"], r["id"]))
 
+    def pin_room(self, node, body):
+        """Full control: the first choice in a room pins ALL its sensors — what you chose, and the others at the
+        value they show now. Otherwise the real radar / FC-51 next to you keeps flickering 1-0-1 and every flicker
+        is a new "entry" that switches the light (2026-12-16). "Real" on one sensor (null) still frees it."""
+        rid = body["room"]
+        rc = self.configs[node][rid]
+        with self.lock:
+            chosen = ((self.sims.get(node) or {}).get(rid) or {}).get("set") or {}
+            now = {k: self.values.get((rid, k)) for k in ("temp", "hum", "lux", "mmwave", "pir")}
+        kinds = [k for k in ("temp", "hum", "lux") if k in (rc.get("sensors") or [])] + presence_sensors(rc)
+        named = set(body) | ({"mmwave", "pir"} if "presence" in body else set())
+        for k in kinds:
+            if k not in named and k not in chosen and now.get(k) is not None:
+                body[k] = now[k]
+
     def send(self, body):
         """POST /api/sim: {"node", "room", ...} -> home/<node>/sim. -> error text or None."""
         node = body.pop("node", None)
@@ -139,6 +154,8 @@ class House:
             return f"unknown node {node!r}"
         if body.get("room") and body["room"] not in rooms:
             return f"room {body['room']!r} is not on node {node}"
+        if body.get("room") and not body.get("clear"):
+            self.pin_room(node, body)
         self.client.publish(f"home/{node}/sim", json.dumps(body), qos=1)
         print(time.strftime("%H:%M:%S"), f"-> home/{node}/sim", json.dumps(body), flush=True)
         return None
