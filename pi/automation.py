@@ -577,7 +577,8 @@ def main():
     ap.add_argument("--train-now", action="store_true", help="retrain the AI at start (else every night at 03:00)")
     ap.add_argument("--empty-off-s", type=float, metavar="S",
                     help="test only: an empty room's devices go off after S seconds instead of "
-                         "thresholds.empty_room_off_min (to check the sensors on the mockup at once)")
+                         "thresholds.empty_room_off_min, and a motion room (kitchen) is empty S seconds after "
+                         "its last motion instead of pir_hold_s (to check the sensors on the mockup at once)")
     ap.add_argument("--ask", metavar="DEVICE", help="test: once the AI is ready it asks about this device")
     ap.add_argument("--sim-clock", action="store_true",
                     help="test only: use the world's fast clock (fake_nodes.py --world --speed N, hub/clock)")
@@ -609,7 +610,9 @@ def main():
         f"dark < {th.get('light_on_lux')} lx · fan {th.get('fan_on_temp')}/{th.get('fan_off_temp')}°C · "
         f"hands off {th.get('override_pause_min')} min")
     if args.empty_off_s is not None:
-        say(f"TEST: empty room -> off after {args.empty_off_s:g} s (not {th.get('empty_room_off_min')} min)")
+        auto.house.hold_s = args.empty_off_s                    # the kitchen's 20 min after the last motion, too
+        say(f"TEST: empty room -> off after {args.empty_off_s:g} s (not {th.get('empty_room_off_min')} min), "
+            f"a motion room (kitchen) is empty {args.empty_off_s:g} s after its last motion")
     if not args.no_ai:
         auto.start_ai()
 

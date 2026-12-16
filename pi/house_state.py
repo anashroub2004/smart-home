@@ -86,6 +86,7 @@ class Listener:
 
 class HouseState:
     def __init__(self, config, listener=None, clock=time.time):
+        self.hold_s = None          # test only: a motion room is empty this long after its last motion
         self.l = listener or Listener()
         self.clock = clock          # time.time, or the shared test clock (pi/hub_clock.py, --sim-clock)
         self.rooms, self.devices, self.nodes = {}, {}, {}
@@ -262,6 +263,8 @@ class HouseState:
                 room["_inside"] = False
         else:
             hold = float(rc.get("pir_hold_s", self.th.get("pir_hold_s", PIR_HOLD_S)))
+            if self.hold_s is not None:                 # test: automation.py --empty-off-s
+                hold = self.hold_s
             occ, by = int(self.clock() - room.get("_motion", 0) < hold), "pir"
         if occ != room.get("occ"):
             room["occ"], room["occ_since"] = occ, now_ms(self.clock)
