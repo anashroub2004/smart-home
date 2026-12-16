@@ -88,7 +88,8 @@ def deciders():
     try:
         ps = subprocess.run(["pgrep", "-af", "automation.py"], capture_output=True, text=True).stdout
         for line in ps.splitlines():
-            if "pgrep" not in line and "sim_check" not in line and "/bin/bash" not in line:
+            parts = line.split()
+            if len(parts) > 2 and "python" in parts[1] and "sim_check" not in line:   # not sudo / bash / runuser
                 fast = line.split("--empty-off-s", 1)[1].split()[0] if "--empty-off-s" in line else None
                 out.append("by hand: " + ("rules only (--no-ai)" if "--no-ai" in line else "rules + AI")
                            + (f", empty -> off after {fast} s" if fast else "")

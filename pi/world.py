@@ -28,6 +28,7 @@ import random
 from datetime import timedelta
 
 from firebase_writer import now_ms
+import house_state
 from person import OUT
 
 DARK_PATIENCE_S = 180            # the person switches the light on himself after 3 min in the dark
@@ -131,8 +132,9 @@ def room_lux(h, rid):
         return own
     if room.get("windowless"):
         return 0
-    for r, rc in h.config["rooms"].items():
-        if "lux" in (rc.get("sensors") or []) and (h.rooms.get(r) or {}).get("lux") is not None:
+    for r in house_state.lux_sources(h.config, rid):
+        rc = h.config["rooms"][r]
+        if (h.rooms.get(r) or {}).get("lux") is not None:
             return h.rooms[r]["lux"] - (250 if any(h.devices[d]["v"] and h.icon(d) == "light"
                                                    for d in (rc.get("devices") or {})) else 0)
     return None

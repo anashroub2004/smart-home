@@ -25,6 +25,16 @@ DOOR_MAX_S = 3 * 3600     # a doorway room counts as empty this long after its l
 CONFIRM_S = 60            # confirm_with: the radar must have seen someone this recently (seed 6, 2026-12-16)
 
 
+def lux_sources(config, rid):
+    """Rooms whose light sensor a room without one uses, best first: the rooms on its own node (the kitchen
+    is open to the living room, both on the living node), then the others. Not the order of /config: Firebase
+    sorts the keys, and "bedroom" came before "living" (2026-12-16: the kitchen read the bedroom's 250 lx)."""
+    rooms = config.get("rooms") or {}
+    node = (rooms.get(rid) or {}).get("node")
+    have = [r for r, rc in rooms.items() if r != rid and "lux" in (rc.get("sensors") or [])]
+    return sorted(have, key=lambda r: (rooms[r].get("node") != node, rooms[r].get("order", 99), r))
+
+
 def doorway_room(rc):
     """An FC-51 at the room's door is its only presence sensor (the bathroom): the node sends motion (1 while it
     sees something, 0 thirty seconds after the last detection) and the Pi counts the passes (docs/contract.md)."""
@@ -111,8 +121,8 @@ class HouseState:
             return own
         if (self.config["rooms"].get(rid) or {}).get("windowless"):
             return 0
-        for r, rc in self.config["rooms"].items():
-            if "lux" in (rc.get("sensors") or []) and (self.rooms.get(r) or {}).get("lux") is not None:
+        for r in lux_sources(self.config, rid):
+            if (self.rooms.get(r) or {}).get("lux") is not None:
                 return self.rooms[r]["lux"]
         return None
 
