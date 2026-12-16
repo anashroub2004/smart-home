@@ -455,6 +455,8 @@ class Automation(house_state.Listener):
                         continue
                     st = h.devices[dev]
                     empty_min = float(th.get("empty_room_off_min", 10))
+                    if getattr(self.args, "empty_off_s", None) is not None:      # test: --empty-off-s
+                        empty_min = self.args.empty_off_s / 60
                     # counted from the later of "room empty" and your last manual control: switching a light on
                     # in an empty room (wall button, app) is not undone a second later
                     empty_for = t - max(self.empty_since.get(rid, t), self.manual_at.get(dev, 0))
@@ -466,8 +468,9 @@ class Automation(house_state.Listener):
                         saved = round(float(st.get("watts") or cfg.get("watts", 0)), 2)  # over the next hour
                         if ai:
                             self.ai_safe(ai.ledger.record_saved, "rule", saved)
-                        todo.append((dev, rid, {"v": 0}, f"Empty for {empty_min:g} min · saved {saved} Wh",
-                                     f'Rule "Turn off after empty for {empty_min:g} min"', saved))
+                        span = f"{empty_min:g} min" if empty_min >= 1 else f"{empty_min * 60:g} s"
+                        todo.append((dev, rid, {"v": 0}, f"Empty for {span} · saved {saved} Wh",
+                                     f'Rule "Turn off after empty for {span}"', saved))
                     elif self.paused(dev) or not s.get("occ"):
                         continue
                     elif r.get("on_when_dark") and not st.get("v") and (lux if lux is not None else 999) \
@@ -572,6 +575,9 @@ def main():
     ap.add_argument("--cloud", metavar="KEY_JSON", help="the REAL Firebase project with this service-account key")
     ap.add_argument("--no-ai", action="store_true", help="the rules only")
     ap.add_argument("--train-now", action="store_true", help="retrain the AI at start (else every night at 03:00)")
+    ap.add_argument("--empty-off-s", type=float, metavar="S",
+                    help="test only: an empty room's devices go off after S seconds instead of "
+                         "thresholds.empty_room_off_min (to check the sensors on the mockup at once)")
     ap.add_argument("--ask", metavar="DEVICE", help="test: once the AI is ready it asks about this device")
     ap.add_argument("--sim-clock", action="store_true",
                     help="test only: use the world's fast clock (fake_nodes.py --world --speed N, hub/clock)")
@@ -602,6 +608,8 @@ def main():
     say(f"Firebase: {where} · rules every {TICK_S:.0f} s · empty {th.get('empty_room_off_min')} min · "
         f"dark < {th.get('light_on_lux')} lx · fan {th.get('fan_on_temp')}/{th.get('fan_off_temp')}°C · "
         f"hands off {th.get('override_pause_min')} min")
+    if args.empty_off_s is not None:
+        say(f"TEST: empty room -> off after {args.empty_off_s:g} s (not {th.get('empty_room_off_min')} min)")
     if not args.no_ai:
         auto.start_ai()
 
