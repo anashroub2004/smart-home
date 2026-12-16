@@ -8,7 +8,7 @@
   "config": {
     "schema": 3,
     "version": 2,
-    "seed": 5,
+    "seed": 6,
     "home_name": "My Studio",
     "nodes": {
       "living": {
@@ -237,6 +237,7 @@
         "node": "living",
         "order": 3,
         "pir_hold_s": 1200,
+        "confirm_with": "living",
         "sensors": [
           "occ"
         ],

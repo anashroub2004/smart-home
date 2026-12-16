@@ -197,6 +197,8 @@ def upgrade_config(config, seed_cfg, retired=()):
             cur["windowless"] = True
         if "pir_hold_s" in r and "pir_hold_s" not in cur:      # seed 4: the kitchen's FC-51 holds longer
             cur["pir_hold_s"] = r["pir_hold_s"]
+        if "confirm_with" in r and "confirm_with" not in cur:  # seed 6: the kitchen's FC-51 needs the radar
+            cur["confirm_with"] = r["confirm_with"]
         devs = cur.get("devices") or {}
         for did, d in (r.get("devices") or {}).items():
             if did in devs:                                    # same device, maybe new parts (servo, LED, INA)

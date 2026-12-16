@@ -22,6 +22,7 @@ PIR_HOLD_S = 300          # default for thresholds.pir_hold_s
 BASE_W = 6.8              # the Pi + the nodes + their sensors, when there is no main meter (the simulator's figure)
 HUB_FRESH_S = 120         # a main meter reading older than this = no meter (back to the estimate)
 DOOR_MAX_S = 3 * 3600     # a doorway room counts as empty this long after its last pass at the latest (a missed pass)
+CONFIRM_S = 60            # confirm_with: the radar must have seen someone this recently (seed 6, 2026-12-16)
 
 
 def doorway_room(rc):
@@ -181,11 +182,25 @@ class HouseState:
             self.l.room_changed(rid)
         self.l.reading(f"{rid}/{kind}", value)
 
+    def confirmed(self, rid):
+        """A room with "confirm_with" (the kitchen, seed 6): its FC-51 counts only when that room's radar sees
+        someone now or saw someone in the last CONFIRM_S seconds — the walk to the kitchen passes the radar, a
+        detection nobody walked to is a false one. A radar that never reported (offline, missing) = no check."""
+        other = (self.config["rooms"].get(rid) or {}).get("confirm_with")
+        radar = self.rooms.get(other) if other else None
+        if radar is None or radar.get("mmwave") is None:
+            return True
+        return bool(radar["mmwave"]) or self.clock() - radar.get("_radar_at", -1e12) < CONFIRM_S
+
     def on_presence(self, rid, kind, value):
         if value is None:
             return
         room, v = self.rooms[rid], int(value >= 0.5)
-        if kind == "pir" and v:
+        if kind == "mmwave" and (v or room.get("mmwave")):
+            room["_radar_at"] = self.clock()            # last moment the radar saw someone (confirm_with)
+        if kind == "pir" and v and not self.confirmed(rid):
+            room["_unconfirmed_at"] = self.clock()      # FC-51 with nobody near the radar: not an entry
+        elif kind == "pir" and v:
             if not room.get("pir") and room.get("mmwave") is None:
                 self.on_pass(rid)               # a new detection in a room without a radar
             room["_motion"] = self.clock()

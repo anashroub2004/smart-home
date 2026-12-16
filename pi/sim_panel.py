@@ -117,6 +117,7 @@ class House:
                         "id": rid, "name": rc.get("name") or rid, "node": node, "order": rc.get("order", 99),
                         "online": self.status.get(node, False), "kinds": kinds, "doorway": doorway_room(rc),
                         "windowless": bool(rc.get("windowless")),
+                        "confirm_with": (rooms.get(rc.get("confirm_with")) or {}).get("name") or rc.get("confirm_with"),
                         "lux_from": None if "lux" in kinds else next(   # house_state.room_lux: a room without
                             ((r2.get("name") or r2id) for r2id, r2 in rooms.items()    # its own sensor uses another's
                              if "lux" in (r2.get("sensors") or [])), None),
