@@ -161,6 +161,18 @@ class KitchenNeedsTheRadarTest(Fc51RoomsTest):
         self.wait(CONFIG["rooms"]["kitchen"]["pir_hold_s"] + 30)
         self.assertEqual(self.occ("kitchen"), 0)
 
+    def test_occupied_while_the_sensor_stays_1(self):
+        """Seen on the mockup with the simulation (sensor held at 1) and the test hold of 10 s: the kitchen went
+        empty 10 s after the first 1 and the light flickered. While it says 1 someone is there."""
+        self.hs.hold_s = 10
+        self.radar(1)
+        self.hs.handle("home/kitchen/pir", "1")
+        self.wait(60)
+        self.assertEqual(self.occ("kitchen"), 1)
+        self.hs.handle("home/kitchen/pir", "0")         # the hold (from the last 1) is long over: empty now
+        self.wait(5)
+        self.assertEqual(self.occ("kitchen"), 0)
+
     def test_no_radar_reading_yet_means_no_check(self):
         self.see("kitchen")              # the living node is offline / just started: do not block the kitchen
         self.assertEqual(self.occ("kitchen"), 1)
