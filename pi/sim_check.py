@@ -124,6 +124,9 @@ def main():
         c.say("   NOTHING decides: start the service or the rules alone first (see pi/README.md)", RED)
     if len(running) > 1:
         c.say("   TWO deciders at once: stop one (sudo systemctl stop smart-home-automation)", RED)
+    if any(w.startswith("by hand") for w in who) and not any("empty -> off after" in w for w in who):
+        c.say("   the rules run without --empty-off-s: the kitchen stays occupied 20 min after a visit, so case 4\n"
+              "   fails when you run this again within 20 min. Start the rules with --empty-off-s 10.", RED)
     if bus.last(f"home/{NODE}/status") != "online":
         sys.exit(f"node {NODE} is not online")
     cfg = json.loads(bus.last(f"home/{NODE}/config") or "{}")
@@ -138,7 +141,7 @@ def main():
     c.sim(KITCHEN, presence=0)
     c.off(ROOM, LIGHT)
     c.off(KITCHEN, KLIGHT)
-    time.sleep(8)                                                # empty: the 2 h hands-off of a press ends too
+    time.sleep(15)              # empty (the kitchen: --empty-off-s after its last motion); a press's hands-off ends
 
     c.say("== 1. daytime, someone comes in -> the light stays off")
     t0 = time.monotonic()
