@@ -112,5 +112,55 @@ class Fc51RoomsTest(unittest.TestCase):
         self.assertLess(empty.get("kitchen", 0), EMPTY_OFF_S)
 
 
+class KitchenNeedsTheRadarTest(Fc51RoomsTest):
+    """seed 6 (2026-12-16): the kitchen's FC-51 counts only if the living room radar saw someone in the last 60 s."""
+
+    def radar(self, v):
+        self.hs.handle("home/living/mmwave", str(v))
+
+    def test_seed_links_the_kitchen_to_the_living_radar(self):
+        self.assertEqual(CONFIG["rooms"]["kitchen"].get("confirm_with"), "living")
+
+    def test_radar_sees_someone_then_fc51_is_an_entry(self):
+        self.radar(1)
+        self.see("kitchen")
+        self.assertEqual(self.occ("kitchen"), 1)
+
+    def test_walked_past_the_radar_a_moment_ago(self):
+        self.radar(1)
+        self.wait(20)
+        self.radar(0)                    # out of the radar's view, into the kitchen
+        self.wait(30)
+        self.see("kitchen")
+        self.assertEqual(self.occ("kitchen"), 1)
+
+    def test_fc51_with_nobody_near_the_radar_is_ignored(self):
+        self.radar(1)
+        self.radar(0)
+        self.wait(120)                   # nobody seen for 2 min
+        self.see("kitchen")
+        self.wait(5)
+        self.assertEqual(self.occ("kitchen"), 0)
+
+    def test_the_kitchen_still_empties_after_its_hold(self):
+        self.radar(1)
+        self.see("kitchen")
+        self.wait(CONFIG["rooms"]["kitchen"]["pir_hold_s"] + 30)
+        self.assertEqual(self.occ("kitchen"), 0)
+
+    def test_no_radar_reading_yet_means_no_check(self):
+        self.see("kitchen")              # the living node is offline / just started: do not block the kitchen
+        self.assertEqual(self.occ("kitchen"), 1)
+
+    def test_an_ignored_detection_does_not_end_a_bathroom_visit(self):
+        self.see("bathroom")
+        self.wait(60)
+        self.radar(0)
+        self.wait(120)
+        self.see("kitchen")              # false: nobody walked there
+        self.wait(5)
+        self.assertEqual(self.occ("bathroom"), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

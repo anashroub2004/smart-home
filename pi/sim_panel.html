@@ -145,6 +145,20 @@ function render() {
         ${room.sim ? '<span class="pill sim">SIMULATED</span>' : ''}
         ${room.sim ? `<span class="left">${mins(room.sim.left_s)}</span>` : ''}</h2>`;
     if (room.kinds.includes('mmwave') || room.kinds.includes('pir')) card.append(presenceRow(room));
+    if (!room.kinds.includes('lux')) {
+      const n = document.createElement('div');
+      n.className = 'row real';
+      n.textContent = room.windowless ? 'Light: no window, always dark (only a person is needed).'
+        : room.lux_from ? `Light: this room uses the ${room.lux_from} sensor. Choose Night there.` : '';
+      card.append(n);
+    }
+    if (room.confirm_with) {
+      const n = document.createElement('div');
+      n.className = 'row real';
+      n.textContent = `Its sensor counts only if the ${room.confirm_with} radar saw someone in the last minute: ` +
+                      `choose Someone in there first.`;
+      card.append(n);
+    }
     if (room.kinds.includes('lux')) card.append(sliderRow(room, 'lux', 'Light', 0, 1000, 10,
                                                           [['Night', 10], ['Evening', 80], ['Day', 400]]));
     if (room.kinds.includes('temp')) card.append(sliderRow(room, 'temp', 'Temperature', 10, 40, .5,

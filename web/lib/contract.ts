@@ -82,6 +82,7 @@ export interface RoomConfig {
   hardware?: string[]; // sensor modules, for the room screen
   windowless?: boolean; // no daylight (e.g. a bathroom): lights are needed whenever someone is there
   pir_hold_s?: number; // a room without a radar stays occupied this long after the last motion (else thresholds.pir_hold_s)
+  confirm_with?: string; // its FC-51 counts only if this room's radar saw someone in the last 60 s (Pi side, seed 6)
   devices?: Record<string, DeviceConfig>;
 }
 
