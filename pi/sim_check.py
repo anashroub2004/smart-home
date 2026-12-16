@@ -89,7 +89,9 @@ def deciders():
         ps = subprocess.run(["pgrep", "-af", "automation.py"], capture_output=True, text=True).stdout
         for line in ps.splitlines():
             if "pgrep" not in line and "sim_check" not in line and "/bin/bash" not in line:
+                fast = line.split("--empty-off-s", 1)[1].split()[0] if "--empty-off-s" in line else None
                 out.append("by hand: " + ("rules only (--no-ai)" if "--no-ai" in line else "rules + AI")
+                           + (f", empty -> off after {fast} s" if fast else "")
                            + "  [" + line.split(None, 1)[0] + "]")
     except OSError:
         pass
@@ -170,8 +172,11 @@ def main():
     c.expect_off("kitchen FC-51 without the radar", KITCHEN, KLIGHT, t0, seconds=20)
     c.sim(KITCHEN, presence=0)
 
-    if args.long:
-        c.say(f"== 6. the living light is on and the room gets empty -> off after {args.empty_min:g} min")
+    fast = [w.split("empty -> off after ", 1)[1].split(" s")[0] for w in who if "empty -> off after" in w]
+    if fast:
+        args.empty_min = float(fast[0]) / 60
+    if args.long or fast:
+        c.say(f"== 6. the living light is on and the room gets empty -> off after {args.empty_min * 60:g} s")
         c.sim(ROOM, presence=1)
         time.sleep(3)
         if not c.state(ROOM, LIGHT).get("v"):
@@ -179,13 +184,13 @@ def main():
             time.sleep(3)
         t0 = time.monotonic()
         c.sim(ROOM, presence=0)
-        got = wait_for(lambda: [s for s in c.switches(ROOM, LIGHT, t0) if s[0] == 0], args.empty_min * 60 + 90, 1)
-        took = (time.monotonic() - t0) / 60
-        c.result(f"empty -> off after {args.empty_min:g} min", bool(got),
-                 f"off by '{got[0][1]}' after {took:.1f} min" if got else "still on")
+        got = wait_for(lambda: [s for s in c.switches(ROOM, LIGHT, t0) if s[0] == 0], args.empty_min * 60 + 30, 1)
+        took = time.monotonic() - t0
+        c.result(f"empty -> off after {args.empty_min * 60:g} s", bool(got),
+                 f"off by '{got[0][1]}' after {took:.0f} s" if got else "still on")
     else:
-        c.say(f"== 6. (skipped) empty room -> light off comes {args.empty_min:g} min after the room gets empty, "
-              f"not at once. --long checks it.")
+        c.say(f"== 6. (skipped) empty room -> light off comes {args.empty_min:g} min after the room gets empty. "
+              f"Start the rules with --empty-off-s 10 to check it at once, or use --long.")
 
     c.say("== end: every simulation ends, lights off")
     bus.publish(f"home/{NODE}/sim", {"clear": True})
