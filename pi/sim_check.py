@@ -4,7 +4,8 @@ Check the house's DECISIONS on the real mockup with the sensor simulation (pi/se
 chosen values (night, someone in, ...), and this script watches what the lights do and WHO switched them
 (state "src": rule / ai / button). Each case: PASS / FAIL and why.
 
-    cd ~/smart-home && sudo /opt/smart-home/.venv/bin/python pi/sim_check.py            # ~4 min
+    cd ~/smart-home && sudo /opt/smart-home/.venv/bin/python pi/sim_check.py            # ~6 min, lights + fan
+    ... pi/sim_check.py --only fan    # the fan (servo) and the light together, ~2 min
     ... pi/sim_check.py --long        # also "empty room -> off" (waits empty_room_off_min + 1 min)
 
 Something must decide while it runs: the normal service (rules + AI), or the rules alone (pi/automation.py
@@ -22,7 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from hw_check import ENV_FILE, Bus, wait_for  # noqa: E402
 
 ROOM, KITCHEN = "living", "kitchen"
-LIGHT, KLIGHT = "living_light", "kitchen_light"
+LIGHT, KLIGHT, FAN = "living_light", "kitchen_light", "living_fan"
 NODE = "living"
 TTL = 900
 GREEN, RED, CYAN, END = "\033[32m", "\033[31m", "\033[36m", "\033[0m"
@@ -99,50 +100,8 @@ def deciders():
     return out
 
 
-def main():
-    ap = argparse.ArgumentParser(description="Check the lights' decisions with the sensor simulation")
-    ap.add_argument("--host", default="localhost")
-    ap.add_argument("--port", type=int, default=1883)
-    ap.add_argument("--user", help=f"MQTT user (default: MQTT_USER, else {ENV_FILE})")
-    ap.add_argument("--password")
-    ap.add_argument("--long", action="store_true", help="also wait for 'empty room -> off' (about 11 min)")
-    ap.add_argument("--empty-min", type=float, default=10, help="thresholds.empty_room_off_min (default 10)")
-    ap.add_argument("--no-color", action="store_true")
-    args = ap.parse_args()
-    c = Check(args)
+def light_cases(c, args, fast):
     bus = c.bus
-    time.sleep(2)                                                # the retained messages arrive
-
-    c.say("== who decides")
-    who = deciders()
-    for line in who:
-        print("   " + line)
-    running = [w for w in who if w.startswith("by hand") or w.endswith("(rules + AI)")]
-    if not who:
-        print("   (cannot tell here: no systemctl / pgrep)")
-    elif not running:
-        c.say("   NOTHING decides: start the service or the rules alone first (see pi/README.md)", RED)
-    if len(running) > 1:
-        c.say("   TWO deciders at once: stop one (sudo systemctl stop smart-home-automation)", RED)
-    if any(w.startswith("by hand") for w in who) and not any("empty -> off after" in w for w in who):
-        c.say("   the rules run without --empty-off-s: the kitchen stays occupied 20 min after a visit, so case 4\n"
-              "   fails when you run this again within 20 min. Start the rules with --empty-off-s 10.", RED)
-    if bus.last(f"home/{NODE}/status") != "online":
-        sys.exit(f"node {NODE} is not online")
-    cfg = json.loads(bus.last(f"home/{NODE}/config") or "{}")
-    confirm = ((cfg.get("rooms") or {}).get(KITCHEN) or {}).get("confirm_with")
-    print(f"   node config v{cfg.get('version')}, kitchen confirm_with: {confirm!r}"
-          + ("" if confirm else "  (old /config: run sudo bash pi/deploy/install.sh)"))
-
-    c.say("== start: lights off, both rooms empty, temperature held at 22 °C")
-    bus.publish(f"home/{NODE}/sim", {"clear": True})
-    time.sleep(1)
-    c.sim(ROOM, presence=0, lux=400, temp=22, hum=50)
-    c.sim(KITCHEN, presence=0)
-    c.off(ROOM, LIGHT)
-    c.off(KITCHEN, KLIGHT)
-    time.sleep(15)              # empty (the kitchen: --empty-off-s after its last motion); a press's hands-off ends
-
     c.say("== 1. daytime, someone comes in -> the light stays off")
     t0 = time.monotonic()
     c.sim(ROOM, presence=1)
@@ -182,7 +141,6 @@ def main():
     c.expect_off("kitchen FC-51 without the radar", KITCHEN, KLIGHT, t0, seconds=20)
     c.sim(KITCHEN, presence=0)
 
-    fast = [w.split("empty -> off after ", 1)[1].split(" s")[0] for w in who if "empty -> off after" in w]
     if fast:
         args.empty_min = float(fast[0]) / 60
     if args.long or fast:
@@ -202,8 +160,121 @@ def main():
         c.say(f"== 6. (skipped) empty room -> light off comes {args.empty_min:g} min after the room gets empty. "
               f"Start the rules with --empty-off-s 10 to check it at once, or use --long.")
 
-    c.say("== end: every simulation ends, lights off")
+
+
+def fan_cases(c, args, fast):
+    """The living fan (servo): on above fan_on_temp (28 °C) when someone is in, off below fan_off_temp (26.5),
+    never on in an empty room, off when the room gets empty. And the light at the same time."""
+    bus = c.bus
+    c.say("== fan: start — room empty, day, 22 °C, fan and light off")
+    c.sim(ROOM, presence=0, lux=400, temp=22)
+    c.off(ROOM, FAN)
+    c.off(ROOM, LIGHT)
+    time.sleep(12)
+
+    c.say("== F1. someone in, 22 °C -> the fan stays off")
+    t0 = time.monotonic()
+    c.sim(ROOM, presence=1)
+    c.expect_off("fan: someone in + 22 °C", ROOM, FAN, t0, seconds=15)
+
+    c.say("== F2. someone in, it gets hot (30 °C) -> the fan switches on")
+    t0 = time.monotonic()
+    c.sim(ROOM, temp=30)
+    c.expect_on("fan: someone in + 30 °C", ROOM, FAN, t0)
+    lvl = c.state(ROOM, FAN).get("level")
+    if lvl is not None:
+        print(f"   fan level {lvl} % (the servo turns to it)")
+
+    c.say("== F3. it cools down (24 °C) -> the fan switches off")
+    t0 = time.monotonic()
+    c.sim(ROOM, temp=24)
+    got = wait_for(lambda: [s for s in c.switches(ROOM, FAN, t0) if s[0] == 0], 20)
+    c.result("fan: cools to 24 °C -> off", bool(got),
+             f"off by '{got[0][1]}' after {time.monotonic() - t0:.0f} s" if got else "still on after 20 s")
+
+    c.say("== F4. hot (30 °C) but the room is empty -> the fan stays off")
+    c.off(ROOM, FAN)
+    c.sim(ROOM, presence=0)
+    time.sleep(12)
+    t0 = time.monotonic()
+    c.sim(ROOM, temp=30)
+    c.expect_off("fan: empty + 30 °C", ROOM, FAN, t0, seconds=15)
+
+    c.say("== F5. night and hot, someone comes in -> the light AND the fan switch on")
+    t0 = time.monotonic()
+    c.sim(ROOM, lux=10)
+    time.sleep(2)
+    c.sim(ROOM, presence=1)
+    c.expect_on("both: light on", ROOM, LIGHT, t0)
+    c.expect_on("both: fan on", ROOM, FAN, t0, seconds=10)
+
+    if fast:
+        c.say(f"== F6. the room gets empty -> light and fan off after {fast[0]} s")
+        t0 = time.monotonic()
+        c.sim(ROOM, presence=0)
+        wait = float(fast[0]) + 30
+        for dev, name in ((LIGHT, "light"), (FAN, "fan")):
+            got = wait_for(lambda: [s for s in c.switches(ROOM, dev, t0) if s[0] == 0], wait, 1)
+            c.result(f"both: empty -> {name} off", bool(got),
+                     f"off by '{got[0][1]}' after {time.monotonic() - t0:.0f} s" if got else "still on")
+    else:
+        c.say("== F6. (skipped) empty -> off: start the rules with --empty-off-s 10 to check it at once")
+
+
+def main():
+    ap = argparse.ArgumentParser(description="Check the lights' decisions with the sensor simulation")
+    ap.add_argument("--host", default="localhost")
+    ap.add_argument("--port", type=int, default=1883)
+    ap.add_argument("--user", help=f"MQTT user (default: MQTT_USER, else {ENV_FILE})")
+    ap.add_argument("--password")
+    ap.add_argument("--long", action="store_true", help="also wait for 'empty room -> off' (about 11 min)")
+    ap.add_argument("--empty-min", type=float, default=10, help="thresholds.empty_room_off_min (default 10)")
+    ap.add_argument("--only", choices=("light", "fan"), help="only the light cases, or only the fan (+ light) cases")
+    ap.add_argument("--no-color", action="store_true")
+    args = ap.parse_args()
+    c = Check(args)
+    bus = c.bus
+    time.sleep(2)                                                # the retained messages arrive
+
+    c.say("== who decides")
+    who = deciders()
+    for line in who:
+        print("   " + line)
+    running = [w for w in who if w.startswith("by hand") or w.endswith("(rules + AI)")]
+    if not who:
+        print("   (cannot tell here: no systemctl / pgrep)")
+    elif not running:
+        c.say("   NOTHING decides: start the service or the rules alone first (see pi/README.md)", RED)
+    if len(running) > 1:
+        c.say("   TWO deciders at once: stop one (sudo systemctl stop smart-home-automation)", RED)
+    if any(w.startswith("by hand") for w in who) and not any("empty -> off after" in w for w in who):
+        c.say("   the rules run without --empty-off-s: the kitchen stays occupied 20 min after a visit, so case 4\n"
+              "   fails when you run this again within 20 min. Start the rules with --empty-off-s 10.", RED)
+    if bus.last(f"home/{NODE}/status") != "online":
+        sys.exit(f"node {NODE} is not online")
+    cfg = json.loads(bus.last(f"home/{NODE}/config") or "{}")
+    confirm = ((cfg.get("rooms") or {}).get(KITCHEN) or {}).get("confirm_with")
+    print(f"   node config v{cfg.get('version')}, kitchen confirm_with: {confirm!r}"
+          + ("" if confirm else "  (old /config: run sudo bash pi/deploy/install.sh)"))
+
+    c.say("== start: lights off, both rooms empty, temperature held at 22 °C")
     bus.publish(f"home/{NODE}/sim", {"clear": True})
+    time.sleep(1)
+    c.sim(ROOM, presence=0, lux=400, temp=22, hum=50)
+    c.sim(KITCHEN, presence=0)
+    c.off(ROOM, LIGHT)
+    c.off(KITCHEN, KLIGHT)
+    time.sleep(15)              # empty (the kitchen: --empty-off-s after its last motion); a press's hands-off ends
+
+    fast = [w.split("empty -> off after ", 1)[1].split(" s")[0] for w in who if "empty -> off after" in w]
+    if args.only != "fan":
+        light_cases(c, args, fast)
+    if args.only != "light":
+        fan_cases(c, args, fast)
+
+    c.say("== end: every simulation ends, lights and fan off")
+    bus.publish(f"home/{NODE}/sim", {"clear": True})
+    c.off(ROOM, FAN)
     c.off(ROOM, LIGHT)
     c.off(KITCHEN, KLIGHT)
     ok = sum(1 for _, r in c.results if r)
