@@ -246,7 +246,12 @@ def main():
     elif not running:
         c.say("   NOTHING decides: start the service or the rules alone first (see pi/README.md)", RED)
     if len(running) > 1:
-        c.say("   TWO deciders at once: stop one (sudo systemctl stop smart-home-automation)", RED)
+        # both log in to MQTT as "pi-automation": the broker throws one out each time the other connects, so
+        # commands get lost and nothing works reliably (2026-12-16: the fan never moved)
+        c.say("   TWO deciders at once: they knock each other off MQTT (same login name), nothing works reliably.\n"
+              "   Stop them all:  sudo pkill -f pi/automation.py ; sudo systemctl stop smart-home-automation\n"
+              "   then start ONE.", RED)
+        sys.exit(1)
     if any(w.startswith("by hand") for w in who) and not any("empty -> off after" in w for w in who):
         c.say("   the rules run without --empty-off-s: the kitchen stays occupied 20 min after a visit, so case 4\n"
               "   fails when you run this again within 20 min. Start the rules with --empty-off-s 10.", RED)
