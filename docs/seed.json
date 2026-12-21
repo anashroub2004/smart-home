@@ -8,7 +8,7 @@
   "config": {
     "schema": 3,
     "version": 2,
-    "seed": 6,
+    "seed": 8,
     "home_name": "My Studio",
     "nodes": {
       "living": {
@@ -36,12 +36,12 @@
           18,
           21,
           22,
-          34
+          34,
+          35
         ],
         "i2c": [
-          "0x23",
           "0x40",
-          "0x41",
+          "0x45",
           "0x44"
         ]
       },
@@ -163,7 +163,7 @@
         "hardware": [
           "LD2410C mmWave",
           "DHT11",
-          "BH1750",
+          "MH LDR (AO GPIO35)",
           "INA226"
         ],
         "devices": {
@@ -328,7 +328,7 @@
             "hw": {
               "out": "servo",
               "pin": 13,
-              "ina": "0x41"
+              "ina": "0x45"
             },
             "watts": 1.2
           }

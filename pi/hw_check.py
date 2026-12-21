@@ -56,6 +56,13 @@ HINT = {
     "i2c": "I2C: SDA -> GPIO21, SCL -> GPIO22, VCC -> 3V3, GND",
 }
 LIGHT_ADDR = {"bh1750": "0x23", "tsl2561": "0x39"}
+# MH LDR module (seed 8, bedroom): analog, not on I2C
+LDR_HINT = ("MH LDR module: AO -> GPIO35, VCC -> 3V3 (never 5V), GND; DO unused. "
+            "Serial at boot prints the AO millivolts: covering it must make them go up")
+
+
+def is_ldr(hw):
+    return "ldr" in hw or "photoresistor" in hw
 
 OK, WARN, FAIL, INFO = "OK", "WARN", "FAIL", "INFO"
 COLOR = {OK: "\033[32m", WARN: "\033[33m", FAIL: "\033[31m", INFO: "\033[36m"}
@@ -221,7 +228,9 @@ def check_sensors(rep, bus, node, rid, rc, t0, listen, seed, only_i2c=False):
         topic = f"home/{rid}/{kind}"
         vals = [x for x in (num(v) for v in bus.since(topic, t0)) if x is not None]
         hint = HINT.get(kind)
-        if kind == "lux":
+        if kind == "lux" and is_ldr(hw):
+            hint = LDR_HINT
+        elif kind == "lux":
             addr = next((a for name, a in LIGHT_ADDR.items() if name in hw), "?")
             name = next((n.upper() for n in LIGHT_ADDR if n in hw), "light sensor")
             hint = f"{name} at {addr}: {HINT['i2c']}"
@@ -274,7 +283,7 @@ def i2c_parts(bus, node, rooms, seed, t0):
     parts = []
     for rid, rc in rooms.items():
         hw = " ".join(rc.get("hardware") or []).lower()
-        if "lux" in (rc.get("sensors") or []):
+        if "lux" in (rc.get("sensors") or []) and not is_ldr(hw):
             addr = next((a for name, a in LIGHT_ADDR.items() if name in hw), "?")
             parts.append((f"{rid} light sensor", addr, bool(bus.since(f"home/{rid}/lux", t0))))
         for dev, cfg in (rc.get("devices") or {}).items():
