@@ -8,7 +8,7 @@
   "config": {
     "schema": 3,
     "version": 2,
-    "seed": 7,
+    "seed": 8,
     "home_name": "My Studio",
     "nodes": {
       "living": {
@@ -36,10 +36,10 @@
           18,
           21,
           22,
-          34
+          34,
+          35
         ],
         "i2c": [
-          "0x39",
           "0x40",
           "0x41",
           "0x44"
@@ -163,7 +163,7 @@
         "hardware": [
           "LD2410C mmWave",
           "DHT11",
-          "TSL2561",
+          "MH LDR (AO GPIO35)",
           "INA226"
         ],
         "devices": {

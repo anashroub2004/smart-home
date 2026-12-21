@@ -7,7 +7,8 @@
 //
 // Fixed on the board (firmware/WIRING.md, the node's reserved_pins in docs/seed.json):
 //   DHT11 4, LD2410C RX2 16 / TX2 17, FC-51 of the radar room 18, FC-51 of the other room 34 (3V3!), I2C 21/22.
-//   Light sensor found by its address (BH1750 0x23 or TSL2561 0x39). INA226 0x44 = the main meter (whole house).
+//   Light sensor found by its address (BH1750 0x23 or TSL2561 0x39), or an MH LDR module (photoresistor) on its
+//   AO -> GPIO35 when the room's hardware says "LDR". INA226 0x44 = the main meter (whole house).
 // From /config: each device's hw {"out": relay|servo|pwm, "pin", "button", "ina"}.
 //
 // Sensor simulation (pi/sensor_sim.py, docs/contract.md): on home/<node>/sim the Pi chooses what a room's sensors
@@ -31,6 +32,7 @@
 #define PIN_MOTION1  18    // FC-51 next to the radar (living room / bedroom)
 #define PIN_MOTION2  34    // FC-51 of the room without a radar (kitchen / bathroom doorway). Input only.
 #define PIN_SDA      21
+#define PIN_LDR      35    // MH LDR module AO (analog). ADC1 only: ADC2 pins do not read while Wi-Fi is on. VCC 3V3!
 #define PIN_SCL      22
 #define MAIN_METER   0x44
 #define SHUNT_MAIN   0.01  // R010 on the main meter
@@ -45,6 +47,12 @@ const uint16_t KEEPALIVE_S     = 10;      // the broker sends our last will ~15 
 const uint32_t SIM_TTL_MS      = 900000;  // a sensor simulation lasts 15 min unless the Pi says otherwise
 const uint32_t SIM_MAX_MS      = 3600000; // and never more than an hour
 const uint32_t SIM_STATE_MS    = 30000;   // while one runs, its state (time left) goes out this often
+
+// MH LDR module: the photoresistor sits between AO and GND with a 10k resistor to VCC, so AO goes UP in the dark.
+// lux is an estimate from a typical GL55xx LDR: R = LDR_R10 at 10 lux, R ~ lux^-LDR_GAMMA. Good enough for the
+// rules (dark below 150 lux). If covering it makes the lux go UP, set LDR_DARK_HIGH to 0.
+#define LDR_DARK_HIGH 1
+const float LDR_VCC_MV = 3300, LDR_R_FIXED = 10000, LDR_R10 = 15000, LDR_GAMMA = 0.7;
 
 const int MAX_DEV = 8, MAX_ROOMS = 4, MAX_STEPS = 6, MAX_SENT = 32;
 
@@ -73,6 +81,7 @@ const char* KIND_NAME[N_KIND] = {"temp", "hum", "lux", "mmwave", "pir"};
 struct Room {
   String id;
   bool temp = false, hum = false, lux = false, mmwave = false, pir = false;
+  bool ldr = false;                 // the light comes from the MH LDR module on PIN_LDR, not from I2C
   int motionPin = -1;
   bool pirSent = false;             // a 0 went out since the last connect
   // sensor simulation: the chosen value of each kind (simHas), until simUntil; real = the last real reading
@@ -130,6 +139,21 @@ float inaWatts(uint8_t a, float shunt) {
   float busV = reg16(a, 0x02) * 0.00125;
   float shuntV = (int16_t)reg16(a, 0x01) * 0.0000025;
   return max(0.0f, busV * shuntV / shunt);
+}
+
+int ldrMilliVolts() {                     // average of 16 reads: the ADC is noisy
+  uint32_t sum = 0;
+  for (int i = 0; i < 16; i++) sum += analogReadMilliVolts(PIN_LDR);
+  return sum / 16;
+}
+float readLdr() {
+  float mv = ldrMilliVolts();
+  if (!LDR_DARK_HIGH) mv = LDR_VCC_MV - mv;
+  if (mv >= LDR_VCC_MV - 15) return 0;               // AO at VCC: pitch dark (or AO not connected to GND side)
+  if (mv <= 5) return 70000;                         // AO at 0 V: very bright, or AO shorted to GND
+  float r = LDR_R_FIXED * mv / (LDR_VCC_MV - mv);    // the photoresistor now, in ohms
+  float lux = 10 * pow(LDR_R10 / r, 1 / LDR_GAMMA);
+  return lux > 70000 ? 70000 : lux;
 }
 
 uint8_t luxAddr = 0;
@@ -242,6 +266,7 @@ bool loadConfig(const char* json, size_t len) {
       String hw;
       for (JsonVariantConst h : rc["hardware"].as<JsonArrayConst>()) hw += h.as<String>() + " ";
       hw.toLowerCase();
+      R.ldr = R.lux && (hw.indexOf("ldr") >= 0 || hw.indexOf("photoresistor") >= 0);
       // same rule as pi/fake_nodes.presence_sensors(): LD2410C = mmwave + pir, an FC-51 = pir
       R.mmwave = occ && hw.indexOf("mmwave") >= 0;
       R.pir = occ && (hw.indexOf("pir") >= 0 || hw.indexOf("fc-51") >= 0 || hw.indexOf("ld2410") >= 0);
@@ -532,7 +557,7 @@ void readSensors() {
     if (R.temp || R.hum) { t = dht.readTemperature(); h = dht.readHumidity(); }
     if (R.temp) { float v = R.out(K_TEMP, t); if (!isnan(v)) pub(base + "temp", String(v, 1), true); }
     if (R.hum)  { float v = R.out(K_HUM, h);  if (!isnan(v)) pub(base + "hum", String(v, 0), true); }
-    if (R.lux)  { lux = readLux(); float v = R.out(K_LUX, lux); if (!isnan(v)) pub(base + "lux", String(lround(v / 10) * 10), true); }
+    if (R.lux)  { lux = R.ldr ? readLdr() : readLux(); float v = R.out(K_LUX, lux); if (!isnan(v)) pub(base + "lux", String(lround(v / 10) * 10), true); }
     if (R.mmwave) { float v = R.out(K_MMWAVE, ldAlive ? (ldState ? 1 : 0) : NAN); if (!isnan(v)) pub(base + "mmwave", v ? "1" : "0", true); }
     if (R.pir) {
       bool m = R.motionPin >= 0 && motionOn(R.motionPin);
@@ -578,6 +603,8 @@ void setup() {
   Serial.print("I2C found:");
   for (uint8_t a = 1; a < 127; a++) if (i2cHas(a)) Serial.printf(" 0x%02X", a);
   Serial.println();
+  analogSetPinAttenuation(PIN_LDR, ADC_11db);      // 0..3.3 V on GPIO35
+  Serial.printf("LDR on GPIO%d: %d mV (cover it: goes up)\n", PIN_LDR, ldrMilliVolts());
   dht.begin();
   LD.setRxBufferSize(1024);
   LD.begin(256000, SERIAL_8N1, PIN_LD_RX, PIN_LD_TX);
