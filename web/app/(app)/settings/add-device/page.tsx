@@ -12,6 +12,7 @@ import { StepHeader } from "@/components/StepHeader";
 import { useToast } from "@/components/Toast";
 import { TryDevice } from "@/components/TryDevice";
 import { WireGuide } from "@/components/WireGuide";
+import { DEVICE_PINS } from "@/lib/boards";
 import type { DeviceConfig, HomeConfig } from "@/lib/contract";
 import { removeDevice, saveConfig, updateDevice, useConfig, useNodes } from "@/lib/home";
 import { answersFor, buildDevice, kindOf, suggestionsFor, templateById, TEMPLATES, withSuggestions, type Answers, type Wires } from "@/lib/templates";
@@ -19,7 +20,6 @@ import { setUnfinished, unfinished } from "@/lib/unfinished";
 import { lightNote, nodeUi, slugId, sortedRooms } from "@/lib/view";
 import { checksFor, INA_PADS, switchChecks, wiringFor } from "@/lib/wiring";
 
-const PINS = [4, 5, 13, 14, 18, 19, 23, 25, 26, 27, 32, 33];
 const MAIN_METER = "0x44"; // measures the whole home on the node that lists it (docs/contract.md, home/hub/power)
 const INAS = ["0x40", "0x41", "0x42", "0x43", MAIN_METER, "0x45"];
 const NODE_MAX_DEVICES = 8; // MAX_DEV in firmware/room_node
@@ -44,7 +44,7 @@ function freeOn(config: HomeConfig, node: string, own?: string) {
       if (d.hw?.ina) inas.add(d.hw.ina);
     }
   }
-  return { pins: PINS.filter((p) => !pins.has(p)), inas: INAS.filter((a) => !inas.has(a)), devices: NODE_MAX_DEVICES - devices };
+  return { pins: DEVICE_PINS.filter((p) => !pins.has(p)), inas: INAS.filter((a) => !inas.has(a)), devices: NODE_MAX_DEVICES - devices };
 }
 
 const sameDevice = (a: DeviceConfig, b: DeviceConfig) => JSON.stringify({ ...a, added_at: 0 }) === JSON.stringify({ ...b, added_at: 0 });
@@ -311,9 +311,9 @@ export default function AddDevicePage() {
           <section className="card">
             <div className="h-label">Connect {name}</div>
             <p className="muted" style={{ fontSize: 13.5, margin: "0 0 14px" }}>
-              Unplug the 5V supply first. The left side is the <b style={{ color: "#F2F3F5" }}>{node}</b> node and the power rails.
+              Unplug the 5V supply first. The first drawing is the board, the second shows each part. Its left side is the <b style={{ color: "#F2F3F5" }}>{node}</b> node and the power rails.
             </p>
-            <WireGuide key={JSON.stringify(wiring.steps)} wiring={wiring} />
+            <WireGuide key={JSON.stringify(wiring.steps)} wiring={wiring} config={config} node={node} />
           </section>
           {wires.ina && INA_PADS[wires.ina] && (
             <div className="ad-note"><b>On the power sensor:</b> {INA_PADS[wires.ina]}. That gives it its own address ({wires.ina}).</div>

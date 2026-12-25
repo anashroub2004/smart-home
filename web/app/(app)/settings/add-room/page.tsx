@@ -7,11 +7,12 @@
 
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
+import { BoardPicker } from "@/components/BoardPicker";
 import { RoomSetup } from "@/components/RoomSetup";
 import { ScreenHeader } from "@/components/ScreenHeader";
 import { StepHeader } from "@/components/StepHeader";
 import { useToast } from "@/components/Toast";
-import type { HomeConfig } from "@/lib/contract";
+import type { BoardType, HomeConfig } from "@/lib/contract";
 import { addRoom, removeRoom, updateRoom, useConfig, useHomeState, useNodes } from "@/lib/home";
 import { NODE_MAX_ROOMS, RESERVED_PINS, SENSORS, sensorsOf, takenBy, toggleSensor, withSensors, type SensorId } from "@/lib/sensors";
 import { setUnfinished } from "@/lib/unfinished";
@@ -72,6 +73,7 @@ function NewRoom({ config, nodes }: { config: HomeConfig; nodes: ReturnType<type
   const [picked, setPicked] = useState<SensorId[]>([]);
   const [windowless, setWindowless] = useState(false);
   const [chosen, setChosen] = useState<string | null>(null);
+  const [kind, setKind] = useState<BoardType>();
   const [saving, setSaving] = useState(false);
 
   const same = sortedRooms(config, true).some(([, r]) => r.name.toLowerCase() === name.trim().toLowerCase());
@@ -97,7 +99,7 @@ function NewRoom({ config, nodes }: { config: HomeConfig; nodes: ReturnType<type
     const waiting = board === NEW || nodeUi(nodes, board) === "never";
     const flow = ["hub" as const, ...(waiting ? ["program" as const] : []), ...(picked.length ? ["connect" as const, "check" as const] : [])];
     try {
-      await addRoom(config, id, room, board === NEW ? { name: `${name.trim()} board`, reserved_pins: RESERVED_PINS, i2c: [] } : undefined);
+      await addRoom(config, id, room, board === NEW ? { name: `${name.trim()} board`, reserved_pins: RESERVED_PINS, i2c: [], board: kind } : undefined);
       setUnfinished("rooms", id, { flow, at: "hub" });
       router.replace(`/settings/add-room?setup=${id}`);
     } catch {
@@ -145,8 +147,9 @@ function NewRoom({ config, nodes }: { config: HomeConfig; nodes: ReturnType<type
               {suggested === NEW && <div className="ad-note">Your boards have no place left for these sensors, so this room needs a new one.</div>}
             </div>
           </section>
+          {board === NEW && <section className="card"><BoardPicker value={kind} onPick={setKind} /></section>}
           <div className="ad-note"><b>Next:</b> the app shows you each step. The room appears on Home when its first real {picked.length ? "reading arrives" : "device works"}.</div>
-          <button type="button" className="btn btn-light btn-block" disabled={saving} onClick={save}>{saving && <span className="spin" />}Save and continue</button>
+          <button type="button" className="btn btn-light btn-block" disabled={saving || (board === NEW && !kind)} onClick={save}>{saving && <span className="spin" />}Save and continue</button>
         </>
       )}
     </>

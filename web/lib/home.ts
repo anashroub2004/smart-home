@@ -29,6 +29,7 @@ import type {
   HomeConfig,
   HomeEvent,
   HomeState,
+  BoardType,
   NodeConfig,
   NodeStatus,
   Prefs,
@@ -245,6 +246,10 @@ export async function removeRoom(config: HomeConfig, id: string) {
     rooms[rid] = confirm_with && confirm_with !== id ? r : rest; // no other room may wait for this one's radar
   }
   return saveConfig({ ...config, ...withScenes(config, Object.keys(config.rooms[id]?.devices ?? {})), rooms });
+}
+
+export async function setBoard(config: HomeConfig, id: string, board: BoardType) {
+  return saveConfig({ ...config, nodes: { ...config.nodes, [id]: { ...config.nodes[id], board } } });
 }
 
 /** Only for a board without rooms. */

@@ -34,7 +34,7 @@
 ```json
 {
   "schema": 3, "version": 1, "seed": 2, "home_name": "My Studio",
-  "nodes": { "living": { "name": "Living room & kitchen node", "reserved_pins": [16,17,21,22,34,35], "i2c": ["0x44","0x23"] } },
+  "nodes": { "living": { "name": "Living room & kitchen node", "reserved_pins": [16,17,21,22,34,35], "i2c": ["0x44","0x23"], "board": "esp32-30" } },
   "rooms": {
     "living": {
       "name": "Living room", "node": "living", "order": 1,
@@ -50,6 +50,8 @@
   "scenes": { "sleep": { "name": "Sleep", "order": 3, "set": { "bedroom_fan": { "v": 1, "level": 40 } } } }
 }
 ```
+
+`nodes.<id>.board` (اختياري): `"esp32-30"` أو `"esp32-38"`، شكل اللوحة. يكتبه الويب ويستعمله **للرسم فقط**؛ أرقام الـ GPIO نفسها في النوعين، ولا يقرؤه الـ Pi ولا الـ ESP32.
 
 `door_lockout_max_s` (اختياري، الافتراضي 900): أطول قفل للوحة الأرقام — انظر "أمان الباب" أدناه.
 

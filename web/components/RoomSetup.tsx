@@ -135,9 +135,9 @@ export function RoomSetup({ config, id }: { config: HomeConfig; id: string }) {
         <>
           <section className="card">
             <p className="muted" style={{ fontSize: 13.5, margin: "0 0 14px" }}>
-              Take the power off the board first, USB too. The left side is the <b style={{ color: "#F2F3F5" }}>{node}</b> board and the power rails. Sensors that are already connected stay as they are.
+              Take the power off the board first, USB too. The first drawing is the board, the second shows each part. Its left side is the <b style={{ color: "#F2F3F5" }}>{node}</b> board and the power rails. Sensors that are already connected stay as they are.
             </p>
-            <WireGuide wiring={sensorWiring(sensors.map((s) => s.id))} />
+            <WireGuide wiring={sensorWiring(sensors.map((s) => s.id))} config={config} node={node} />
           </section>
           <div className="ad-note warn"><b>3V3 means 3V3.</b> A sensor that sends 5V to a GPIO can damage the board.</div>
           <button type="button" className="btn btn-light btn-block" onClick={next}>I connected everything, power is on</button>

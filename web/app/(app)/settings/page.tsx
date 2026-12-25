@@ -33,17 +33,18 @@ export default function SettingsPage() {
   const [open, setOpen] = useState<ReturnType<typeof unfinished> | null>(null);
   useEffect(() => setOpen(unfinished()), []);
   const failed = () => toast("Could not save. Check your connection.");
+  const isLock = (id: string) => Object.values(config?.rooms ?? {}).some((r) => r.node === id && Object.values(r.devices ?? {}).some((d) => d.caps.lock)); // runs its own program, other pins
   const boardRooms = (id: string) => Object.values(config?.rooms ?? {}).filter((r) => r.node === id).length;
 
   const hubOnline = !!state && !hubSilent(state);
   const health = [
-    { name: "Raspberry Pi hub", state: hubOnline ? "Online" : `Not reporting · ${timeAgo(state?.updated_at)}`, ok: hubOnline, idle: false, spare: null },
+    { name: "Raspberry Pi hub", state: hubOnline ? "Online" : `Not reporting · ${timeAgo(state?.updated_at)}`, ok: hubOnline, idle: false, spare: null, board: null },
     ...Object.entries(config?.nodes ?? {}).map(([id, n]) => {
       // no times here: the hub writes last_seen when a node connects, not on every message
       const ui = nodeUi(nodes, id);
-      return { name: n.name, spare: boardRooms(id) ? null : id, state: ui === "online" ? "Online" : ui === "offline" ? "Offline" : "Not connected yet", ok: ui === "online", idle: ui === "never" };
+      return { name: n.name, spare: boardRooms(id) ? null : id, board: isLock(id) ? null : id, state: ui === "online" ? "Online" : ui === "offline" ? "Offline" : "Not connected yet", ok: ui === "online", idle: ui === "never" };
     }),
-    { name: "Cloud sync (Firebase)", state: connected ? "Synced" : "Reconnecting…", ok: connected, idle: false, spare: null },
+    { name: "Cloud sync (Firebase)", state: connected ? "Synced" : "Reconnecting…", ok: connected, idle: false, spare: null, board: null },
   ];
   const devices = allDevices(config).filter((d) => !d.cfg.caps?.lock);
   const waste = prefs?.notify?.waste ?? true;
@@ -63,6 +64,7 @@ export default function SettingsPage() {
           <div key={h.name} className="list-row">
             <span className="dot" style={{ background: h.ok ? C.good : h.idle ? C.dim : C.warn }} />
             <span style={{ flex: 1 }}>{h.name}{h.spare && <div className="muted" style={{ fontSize: 12.5 }}>No rooms use it</div>}</span>
+            {h.board && <Link href={`/settings/board?id=${h.board}`} className="btn link-btn" aria-label={`Pins of ${h.name}`}>Pins</Link>}
             {h.spare && <button type="button" className="btn link-btn" onClick={() => removeNode(config!, h.spare!).catch(failed)}>Remove</button>}
             <span className="muted num" style={{ fontSize: 13 }}>{h.state}</span>
           </div>
