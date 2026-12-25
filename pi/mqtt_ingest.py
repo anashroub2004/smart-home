@@ -223,6 +223,11 @@ class Ingest(house_state.Listener):
             vals = {k: v for k, v in self.house.values().items() if not self.house.is_simulated(k)}
             self.recorder.observe(vals, ts=self.clock())
 
+    def still_there(self, path):
+        kind, _, key = path.partition("/")
+        known = {"rooms": self.house.rooms, "devices": self.house.devices, "nodes": self.house.nodes}.get(kind)
+        return known is None or key in known
+
     def flush(self):
         """Send what changed to /home_state + /nodes in one go. -> False when Firebase cannot be reached: the
         changes are kept and the next flush sends the values of that moment."""
@@ -232,6 +237,7 @@ class Ingest(house_state.Listener):
             if not dirty:
                 return True
             parts = {}
+            dirty = {p for p in dirty if self.still_there(p)}      # not a room / device removed a moment ago
             for path in dirty:
                 if path.startswith("rooms/"):
                     parts[path] = h.public_room(path.split("/", 1)[1])

@@ -1,11 +1,15 @@
 "use client";
 
 import Link from "next/link";
+import { useEffect, useState } from "react";
 import { ScreenHeader } from "@/components/ScreenHeader";
+import { useToast } from "@/components/Toast";
 import { useAuth } from "@/lib/auth";
 import type { Thresholds } from "@/lib/contract";
-import { setPref, setThreshold, useConfig, useConnected, useHomeState, useNodes, usePrefs } from "@/lib/home";
+import { removeDevice, removeNode, setPref, setThreshold, useConfig, useConnected, useHomeState, useNodes, usePrefs } from "@/lib/home";
 import { timeAgo } from "@/lib/format";
+import { ROOM_STATUS_TEXT, roomStatus } from "@/lib/sensors";
+import { setUnfinished, unfinished } from "@/lib/unfinished";
 import { allDevices, C, controlSummary, hubSilent, nodeUi, sortedRooms } from "@/lib/view";
 import { DeviceIcon } from "@/components/DeviceIcon";
 
@@ -25,16 +29,21 @@ export default function SettingsPage() {
   const { data: nodes } = useNodes();
   const { data: prefs } = usePrefs();
   const connected = useConnected();
+  const toast = useToast();
+  const [open, setOpen] = useState<ReturnType<typeof unfinished> | null>(null);
+  useEffect(() => setOpen(unfinished()), []);
+  const failed = () => toast("Could not save. Check your connection.");
+  const boardRooms = (id: string) => Object.values(config?.rooms ?? {}).filter((r) => r.node === id).length;
 
   const hubOnline = !!state && !hubSilent(state);
   const health = [
-    { name: "Raspberry Pi hub", state: hubOnline ? "Online" : `Not reporting · ${timeAgo(state?.updated_at)}`, ok: hubOnline, idle: false },
+    { name: "Raspberry Pi hub", state: hubOnline ? "Online" : `Not reporting · ${timeAgo(state?.updated_at)}`, ok: hubOnline, idle: false, spare: null },
     ...Object.entries(config?.nodes ?? {}).map(([id, n]) => {
       // no times here: the hub writes last_seen when a node connects, not on every message
       const ui = nodeUi(nodes, id);
-      return { name: n.name, state: ui === "online" ? "Online" : ui === "offline" ? "Offline" : "Not connected yet", ok: ui === "online", idle: ui === "never" };
+      return { name: n.name, spare: boardRooms(id) ? null : id, state: ui === "online" ? "Online" : ui === "offline" ? "Offline" : "Not connected yet", ok: ui === "online", idle: ui === "never" };
     }),
-    { name: "Cloud sync (Firebase)", state: connected ? "Synced" : "Reconnecting…", ok: connected, idle: false },
+    { name: "Cloud sync (Firebase)", state: connected ? "Synced" : "Reconnecting…", ok: connected, idle: false, spare: null },
   ];
   const devices = allDevices(config).filter((d) => !d.cfg.caps?.lock);
   const waste = prefs?.notify?.waste ?? true;
@@ -53,7 +62,8 @@ export default function SettingsPage() {
         {health.map((h) => (
           <div key={h.name} className="list-row">
             <span className="dot" style={{ background: h.ok ? C.good : h.idle ? C.dim : C.warn }} />
-            <span style={{ flex: 1 }}>{h.name}</span>
+            <span style={{ flex: 1 }}>{h.name}{h.spare && <div className="muted" style={{ fontSize: 12.5 }}>No rooms use it</div>}</span>
+            {h.spare && <button type="button" className="btn link-btn" onClick={() => removeNode(config!, h.spare!).catch(failed)}>Remove</button>}
             <span className="muted num" style={{ fontSize: 13 }}>{h.state}</span>
           </div>
         ))}
@@ -66,6 +76,7 @@ export default function SettingsPage() {
         </div>
         <div style={{ marginTop: 8 }}>
           {devices.map((d) => {
+            const todo = !!open?.devices[d.id];
             const learning = !!d.cfg.added_at && Date.now() - d.cfg.added_at < LEARNING_MS;
             return (
               <div key={d.id} className="list-row">
@@ -73,8 +84,16 @@ export default function SettingsPage() {
                 <span style={{ flex: 1, minWidth: 0 }}>
                   {d.cfg.name}
                   <div className="muted" style={{ fontSize: 12.5 }}>
-                    {d.room.name} · {controlSummary(d.cfg)}{learning ? " · learning" : ""}
+                    {d.room.name} · {controlSummary(d.cfg)}{learning && !todo ? " · learning" : ""}
                   </div>
+                  {todo && (
+                    <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", fontSize: 12.5, color: C.warn }}>
+                      Not finished
+                      <Link href={`/settings/add-device?continue=${d.id}`} className="btn link-btn">Continue</Link>
+                      <button type="button" className="btn link-btn" onClick={() => removeDevice(config!, d.roomId, d.id)
+                        .then(() => { setUnfinished("devices", d.id, null); setOpen(unfinished()); }, failed)}>Remove</button>
+                    </div>
+                  )}
                 </span>
                 <span className="muted num" style={{ fontSize: 13, textAlign: "right" }}>
                   {d.node}{d.cfg.hw.pin !== undefined ? ` · GPIO ${d.cfg.hw.pin}` : ""}{d.cfg.hw.ina ? ` · ${d.cfg.hw.ina}` : ""}
@@ -91,15 +110,22 @@ export default function SettingsPage() {
           <Link href="/settings/add-room" className="btn" style={{ minHeight: 36 }}>+ Add room</Link>
         </div>
         <div style={{ marginTop: 8 }}>
-          {sortedRooms(config).map(([id, r]) => (
+          {sortedRooms(config).map(([id, r]) => {
+            const status = roomStatus(id, r, state, nodes);
+            const todo = status !== "ready" || !!open?.rooms[id];
+            return (
             <div key={id} className="list-row">
-              <span style={{ flex: 1 }}>
+              <span style={{ flex: 1, minWidth: 0 }}>
                 {r.name}
+                <div className="muted num" style={{ fontSize: 12.5 }}>{r.node} node · {Object.keys(r.devices ?? {}).length} {Object.keys(r.devices ?? {}).length === 1 ? "device" : "devices"}</div>
                 <div className="muted" style={{ fontSize: 12.5 }}>{(r.hardware ?? []).join(" · ") || "No sensors"}</div>
+                {todo && <div style={{ fontSize: 12.5, color: C.warn }}>{status === "ready" ? "Setup not finished" : `${ROOM_STATUS_TEXT[status]} · not on Home yet`}</div>}
               </span>
-              <span className="muted num" style={{ fontSize: 13 }}>{r.node} node · {Object.keys(r.devices ?? {}).length} {Object.keys(r.devices ?? {}).length === 1 ? "device" : "devices"}</span>
+              {todo && <Link href={status === "device" && !open?.rooms[id] ? `/settings/add-device?room=${id}` : `/settings/add-room?setup=${id}`} className="btn link-btn">Continue</Link>}
+              <Link href={`/settings/add-room?edit=${id}`} className="btn link-btn" aria-label={`Edit ${r.name}`}>Edit</Link>
             </div>
-          ))}
+            );
+          })}
         </div>
       </section>
 

@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useConfig } from "@/lib/home";
+import { useConfig, useHomeState, useNodes } from "@/lib/home";
+import { roomStatus } from "@/lib/sensors";
 import { sortedRooms } from "@/lib/view";
 import { IEnergy, IHome, IHouse, IShield, ISparkles } from "./Icons";
 
@@ -16,7 +17,9 @@ const TABS = [
 export function Nav() {
   const path = usePathname();
   const { data: config } = useConfig();
-  const rooms = sortedRooms(config).length;
+  const { data: home } = useHomeState();
+  const { data: nodes } = useNodes();
+  const rooms = sortedRooms(config).filter(([id, r]) => roomStatus(id, r, home, nodes) === "ready").length;
   const on = (match: string[]) => match.some((m) => (m === "/" ? path === "/" : path.startsWith(m)));
 
   return (

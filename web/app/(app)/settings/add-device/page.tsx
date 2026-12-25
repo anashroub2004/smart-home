@@ -7,13 +7,15 @@
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { DeviceIcon } from "@/components/DeviceIcon";
-import { IBack, ICheck } from "@/components/Icons";
+import { ICheck } from "@/components/Icons";
+import { StepHeader } from "@/components/StepHeader";
 import { useToast } from "@/components/Toast";
 import { TryDevice } from "@/components/TryDevice";
-import { WiringDiagram } from "@/components/WiringDiagram";
+import { WireGuide } from "@/components/WireGuide";
 import type { DeviceConfig, HomeConfig } from "@/lib/contract";
 import { removeDevice, saveConfig, updateDevice, useConfig, useNodes } from "@/lib/home";
 import { answersFor, buildDevice, kindOf, suggestionsFor, templateById, TEMPLATES, withSuggestions, type Answers, type Wires } from "@/lib/templates";
+import { setUnfinished, unfinished } from "@/lib/unfinished";
 import { lightNote, nodeUi, slugId, sortedRooms } from "@/lib/view";
 import { checksFor, INA_PADS, switchChecks, wiringFor } from "@/lib/wiring";
 
@@ -62,8 +64,6 @@ export default function AddDevicePage() {
   const [typedName, setTypedName] = useState<string | null>(null);
   const [own, setOwn] = useState<Wires>({}); // chosen by hand under Advanced
   const [typedWatts, setTypedWatts] = useState<number | null>(null);
-  const [selected, setSelected] = useState<number | null>(null);
-  const [done, setDone] = useState<Set<number>>(new Set());
   const [saved, setSaved] = useState<Saved | null>(null);
   const [link, setLink] = useState<Link_>("waiting");
   const [choice, setChoice] = useState<Record<string, boolean>>({});
@@ -103,7 +103,23 @@ export default function AddDevicePage() {
   const watts = typedWatts ?? tpl.watts;
 
   useEffect(() => { window.scrollTo(0, 0); document.querySelector(".scroll")?.scrollTo(0, 0); }, [step]);
-  useEffect(() => { setDone(new Set()); setSelected(null); }, [tplId, roomId, kind, wires.pin, wires.button, wires.ina]);
+
+  // /settings/add-device?room=balcony = start there; ?continue=balcony_light = a device whose try was not finished
+  const opened = useRef(false);
+  useEffect(() => {
+    if (!config || opened.current) return;
+    opened.current = true;
+    const params = new URLSearchParams(window.location.search);
+    const start = params.get("room"), id = params.get("continue");
+    if (start && config.rooms[start]) setPickedRoom(start);
+    const u = id ? unfinished().devices[id] : undefined;
+    const device = id && u ? config.rooms[u.room]?.devices?.[id] : undefined;
+    if (!id || !u || !device) return;
+    setTplId(u.tpl); setPicked(u.picked); setPickedRoom(u.room); setTypedName(device.name); setTypedWatts(device.watts);
+    setOwn({ pin: device.hw.pin, button: device.hw.button, ina: device.hw.ina });
+    setSaved({ id, room: u.room, device });
+    setStep(2);
+  }, [config]);
 
   // the node confirmed the new /config
   useEffect(() => {
@@ -120,6 +136,7 @@ export default function AddDevicePage() {
 
   async function drop(s: Saved) {
     setSaved(null);
+    setUnfinished("devices", s.id, null);
     const c = latest.current;
     if (c?.rooms?.[s.room]?.devices?.[s.id]) await removeDevice(c, s.room, s.id).catch(() => toast("Could not remove it. Check your connection."));
   }
@@ -148,6 +165,8 @@ export default function AddDevicePage() {
     try {
       const version = await saveConfig({ ...c, rooms: nextRooms });
       setSaved(entry);
+      if (saved && saved.id !== id) setUnfinished("devices", saved.id, null);
+      setUnfinished("devices", id, { room: roomId, tpl: tpl.id, picked });
       const timer = setTimeout(() => {
         waiting.current = null;
         setLink("silent");
@@ -192,21 +211,12 @@ export default function AddDevicePage() {
         setBusy(false);
       }
     }
+    setUnfinished("devices", saved.id, null);
     setStep(5);
   }
 
   const wiring = wiringFor(tpl, answers, wires);
   const left = free.pins.length - (wires.pin !== undefined ? 1 : 0) - (wires.button !== undefined ? 1 : 0);
-
-  const tapWire = (i: number) => {
-    const next = new Set(done);
-    if (next.delete(i)) { setDone(next); return setSelected(i); }
-    if (selected !== i) return setSelected(i);
-    next.add(i);
-    setDone(next);
-    const open = wiring.steps.findIndex((_, j) => !next.has(j));
-    setSelected(open < 0 ? null : open);
-  };
 
   if (step === 5) {
     const on = rows.filter(isOn);
@@ -227,16 +237,7 @@ export default function AddDevicePage() {
 
   return (
     <>
-      <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-        {step === 0
-          ? <Link href="/settings" className="icon-btn" aria-label="Back to settings"><IBack size={20} /></Link>
-          : <button type="button" className="icon-btn" aria-label="Previous step" onClick={() => back(step - 1)}><IBack size={20} /></button>}
-        <h1 style={{ margin: 0, fontSize: 26, fontWeight: 700 }}>Add device</h1>
-      </div>
-      <div>
-        <div className="muted" style={{ fontSize: 13, marginBottom: 8 }}>Step {step + 1} of {STEPS.length} · {STEPS[step]}</div>
-        <div className="ad-steps" aria-hidden="true">{STEPS.map((s, i) => <i key={s} className={i <= step ? "on" : ""} />)}</div>
-      </div>
+      <StepHeader title="Add device" steps={STEPS} step={step} onBack={step ? () => back(step - 1) : undefined} />
 
       {step === 0 && (
         <section className="card">
@@ -312,16 +313,7 @@ export default function AddDevicePage() {
             <p className="muted" style={{ fontSize: 13.5, margin: "0 0 14px" }}>
               Unplug the 5V supply first. The left side is the <b style={{ color: "#F2F3F5" }}>{node}</b> node and the power rails.
             </p>
-            <WiringDiagram wiring={wiring} selected={selected} />
-            <div style={{ marginTop: 14 }}>
-              {wiring.steps.map((s, i) => (
-                <button key={i} type="button" className={`ad-wire${selected === i ? " on" : ""}${done.has(i) ? " done" : ""}`} aria-pressed={done.has(i)} onClick={() => tapWire(i)}>
-                  <span className="n" style={{ background: s.color }}>{done.has(i) ? "✓" : i + 1}</span>
-                  <span>{s.text}</span>
-                </button>
-              ))}
-            </div>
-            <p className="muted" style={{ fontSize: 12.5, margin: "10px 0 0" }}>Tap a wire to see it alone. Tap it again when it is connected.</p>
+            <WireGuide key={JSON.stringify(wiring.steps)} wiring={wiring} />
           </section>
           {wires.ina && INA_PADS[wires.ina] && (
             <div className="ad-note"><b>On the power sensor:</b> {INA_PADS[wires.ina]}. That gives it its own address ({wires.ina}).</div>
@@ -358,7 +350,7 @@ export default function AddDevicePage() {
             </div>
           </details>
           <button type="button" className="btn btn-light btn-block" disabled={!!problem} onClick={tryIt}>
-            {done.size === wiring.steps.length ? "All connected, try it" : "I connected everything, try it"}
+            I connected everything, try it
           </button>
         </>
       )}

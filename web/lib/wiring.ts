@@ -93,6 +93,21 @@ export function wiringFor(t: DeviceTemplate, a: Answers, w: Wires): Wiring {
   return { parts, links, steps };
 }
 
+/** Parts that only have wires from the board, e.g. the sensors of a room. */
+export function rowsWiring(list: [name: string, wires: [terminal: string, from: string][]][]): Wiring {
+  const color: Record<string, string> = { "3V3": K.v3, "5V rail": K.v5, GND: K.gnd, "GPIO 21": K.sda, "GPIO 22": K.scl };
+  const steps: Wiring["steps"] = [];
+  const parts = list.map(([name, wires]) => ({
+    name,
+    right: [],
+    left: wires.map(([terminal, from]) => {
+      const c = color[from] ?? K.sig;
+      return { terminal, from, color: c, step: steps.push({ color: c, text: `${from} to ${terminal} on the ${name}` }) - 1 };
+    }),
+  }));
+  return { parts, links: [], steps };
+}
+
 /** What to look at when it doesn't react. */
 export function checksFor(kind: DriveKind, w: Wires): string[] {
   const pin = `The signal wire is in GPIO ${w.pin}, not in the hole beside it`;

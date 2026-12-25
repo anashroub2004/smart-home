@@ -29,6 +29,7 @@ import type {
   HomeConfig,
   HomeEvent,
   HomeState,
+  NodeConfig,
   NodeStatus,
   Prefs,
   RoomConfig,
@@ -156,7 +157,7 @@ export async function sendCommand(
   await set(ref(fbDb(), PATHS.command(device)), cmd);
 }
 
-export async function applyScene(sceneId: string, setMap: Record<string, SceneValue>) {
+export async function applyScene(sceneId: string, setMap: Record<string, SceneValue> = {}) { // Firebase drops an empty `set`
   await Promise.all(
     Object.entries(setMap).map(([device, val]) =>
       typeof val === "number"
@@ -215,8 +216,41 @@ export async function addDevice(config: HomeConfig, room: string, id: string, de
   });
 }
 
-export async function addRoom(config: HomeConfig, id: string, room: RoomConfig) {
+/** `board` = the room comes with a new ESP32, registered under the room's node name. */
+export async function addRoom(config: HomeConfig, id: string, room: RoomConfig, board?: NodeConfig) {
+  return saveConfig({
+    ...config,
+    nodes: board ? { ...config.nodes, [room.node]: board } : config.nodes,
+    rooms: { ...config.rooms, [id]: room },
+  });
+}
+
+export async function updateRoom(config: HomeConfig, id: string, room: RoomConfig) {
   return saveConfig({ ...config, rooms: { ...config.rooms, [id]: room } });
+}
+
+/** Scenes must not keep sending commands to devices that are gone. */
+function withoutDevices(scenes: HomeConfig["scenes"], gone: string[]): HomeConfig["scenes"] {
+  return scenes && Object.fromEntries(Object.entries(scenes).map(([id, s]) =>
+    [id, { ...s, set: Object.fromEntries(Object.entries(s.set ?? {}).filter(([d]) => !gone.includes(d))) }]));
+}
+
+const withScenes = (config: HomeConfig, gone: string[]) => (config.scenes ? { scenes: withoutDevices(config.scenes, gone) } : {});
+
+export async function removeRoom(config: HomeConfig, id: string) {
+  const rooms: HomeConfig["rooms"] = {};
+  for (const [rid, r] of Object.entries(config.rooms)) {
+    if (rid === id) continue;
+    const { confirm_with, ...rest } = r;
+    rooms[rid] = confirm_with && confirm_with !== id ? r : rest; // no other room may wait for this one's radar
+  }
+  return saveConfig({ ...config, ...withScenes(config, Object.keys(config.rooms[id]?.devices ?? {})), rooms });
+}
+
+/** Only for a board without rooms. */
+export async function removeNode(config: HomeConfig, id: string) {
+  const { [id]: _gone, ...nodes } = config.nodes;
+  return saveConfig({ ...config, nodes });
 }
 
 export async function updateDevice(config: HomeConfig, room: string, id: string, device: DeviceConfig) {
@@ -227,7 +261,7 @@ export async function removeDevice(config: HomeConfig, room: string, id: string)
   const r = config.rooms[room];
   const devices = { ...(r.devices ?? {}) };
   delete devices[id];
-  return saveConfig({ ...config, rooms: { ...config.rooms, [room]: { ...r, devices } } });
+  return saveConfig({ ...config, ...withScenes(config, [id]), rooms: { ...config.rooms, [room]: { ...r, devices } } });
 }
 
 // ---------------------------------------------------------------- command lifecycle for one control

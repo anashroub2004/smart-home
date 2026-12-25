@@ -194,4 +194,7 @@ button{font-family:inherit}
 .ad-big{width:72px;height:72px;border-radius:50%;display:grid;place-items:center;background:#26292E;color:#C5CAD1}
 .ad-big.live{background:#F5A524;color:#2A1A00}.ad-big.ok{background:#13261B;color:#34C759}
 .ad-row{display:flex;gap:8px;flex-wrap:wrap;width:100%}.ad-row .btn{flex:1;min-width:130px;min-height:48px}
+.ad-opt:disabled{opacity:.5;cursor:not-allowed}
+.ad-code{display:flex;align-items:center;gap:8px;margin-top:8px;padding:6px 6px 6px 12px;border-radius:12px;background:#0F1013}
+.ad-code code{flex:1;min-width:0;overflow-wrap:anywhere;font-size:13px;color:#E6E8EB;white-space:pre-wrap}
 .ad-more summary{cursor:pointer;font-weight:600;font-size:14px;min-height:32px}

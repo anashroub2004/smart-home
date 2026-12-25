@@ -7,6 +7,7 @@ import { IBell, IGear, IHistory, IHouse, ILeave, IMoon, ISparkle } from "@/compo
 import { answerSuggestion, applyScene, useAiSchedule, useAlerts, useConfig, useConnected, useHomeState, useNodes, useSuggestions } from "@/lib/home";
 import { useActivitySeen } from "@/lib/seen";
 import { timeAgo } from "@/lib/format";
+import { roomStatus } from "@/lib/sensors";
 import { C, dateLine, greeting, hubSilent, nodeUi, sortedRooms } from "@/lib/view";
 
 const SCENE_ICON: Record<string, typeof IHouse> = { home: IHouse, away: ILeave, sleep: IMoon };
@@ -35,7 +36,7 @@ export default function HomePage() {
       </div>
     );
 
-  const rooms = sortedRooms(config);
+  const rooms = sortedRooms(config).filter(([id, r]) => roomStatus(id, r, state, nodes) === "ready"); // the rest waits in Settings
   const offlineNodes = Object.entries(nodes ?? {}).filter(([id, n]) => !n.online && config.nodes[id]).map(([id]) => id);
   const lockout = (state?.door?.lockout_until ?? 0) > Date.now();
   const occCount = rooms.filter(([id, r]) => state?.rooms?.[id]?.occ && nodeUi(nodes, r.node) === "online").length;
