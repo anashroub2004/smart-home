@@ -6,7 +6,7 @@ import { useAuth } from "@/lib/auth";
 import type { Thresholds } from "@/lib/contract";
 import { setPref, setThreshold, useConfig, useConnected, useHomeState, useNodes, usePrefs } from "@/lib/home";
 import { timeAgo } from "@/lib/format";
-import { allDevices, C, controlSummary, sortedRooms } from "@/lib/view";
+import { allDevices, C, controlSummary, hubSilent, nodeUi, sortedRooms } from "@/lib/view";
 import { DeviceIcon } from "@/components/DeviceIcon";
 
 const RULES: { key: keyof Thresholds; label: string; unit: string; step: number; min: number; max: number }[] = [
@@ -26,14 +26,15 @@ export default function SettingsPage() {
   const { data: prefs } = usePrefs();
   const connected = useConnected();
 
-  const hubOnline = !!state?.updated_at && Date.now() - state.updated_at < 30_000;
+  const hubOnline = !!state && !hubSilent(state);
   const health = [
-    { name: "Raspberry Pi hub", state: hubOnline ? "Online" : `Not reporting · ${timeAgo(state?.updated_at)}`, ok: hubOnline },
+    { name: "Raspberry Pi hub", state: hubOnline ? "Online" : `Not reporting · ${timeAgo(state?.updated_at)}`, ok: hubOnline, idle: false },
     ...Object.entries(config?.nodes ?? {}).map(([id, n]) => {
-      const s = nodes?.[id];
-      return { name: n.name, state: s?.online ? `Online · ${timeAgo(s.last_seen)}` : `Offline · ${timeAgo(s?.last_seen)}`, ok: !!s?.online };
+      // no times here: the hub writes last_seen when a node connects, not on every message
+      const ui = nodeUi(nodes, id);
+      return { name: n.name, state: ui === "online" ? "Online" : ui === "offline" ? "Offline" : "Not connected yet", ok: ui === "online", idle: ui === "never" };
     }),
-    { name: "Cloud sync (Firebase)", state: connected ? "Synced" : "Reconnecting…", ok: connected },
+    { name: "Cloud sync (Firebase)", state: connected ? "Synced" : "Reconnecting…", ok: connected, idle: false },
   ];
   const devices = allDevices(config).filter((d) => !d.cfg.caps?.lock);
   const waste = prefs?.notify?.waste ?? true;
@@ -51,7 +52,7 @@ export default function SettingsPage() {
         <div style={{ height: 8 }} />
         {health.map((h) => (
           <div key={h.name} className="list-row">
-            <span className="dot" style={{ background: h.ok ? C.good : C.warn }} />
+            <span className="dot" style={{ background: h.ok ? C.good : h.idle ? C.dim : C.warn }} />
             <span style={{ flex: 1 }}>{h.name}</span>
             <span className="muted num" style={{ fontSize: 13 }}>{h.state}</span>
           </div>
@@ -96,7 +97,7 @@ export default function SettingsPage() {
                 {r.name}
                 <div className="muted" style={{ fontSize: 12.5 }}>{(r.hardware ?? []).join(" · ") || "No sensors"}</div>
               </span>
-              <span className="muted num" style={{ fontSize: 13 }}>{r.node} node · {Object.keys(r.devices ?? {}).length} devices</span>
+              <span className="muted num" style={{ fontSize: 13 }}>{r.node} node · {Object.keys(r.devices ?? {}).length} {Object.keys(r.devices ?? {}).length === 1 ? "device" : "devices"}</span>
             </div>
           ))}
         </div>
@@ -128,10 +129,10 @@ export default function SettingsPage() {
         <h2 className="h-label">Notifications</h2>
         <div className="list-row">
           <span style={{ flex: 1 }}>
-            Door and camera alerts
+            Door alerts
             <div className="muted" style={{ fontSize: 12.5 }}>Always on for safety</div>
           </span>
-          <button type="button" className="sw on" aria-pressed="true" aria-label="Door and camera alerts" disabled>
+          <button type="button" className="sw on" aria-pressed="true" aria-label="Door alerts" disabled>
             <span className="k" />
           </button>
         </div>

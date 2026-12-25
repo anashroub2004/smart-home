@@ -4,9 +4,9 @@ import { useState } from "react";
 import { Md } from "@/components/Md";
 import { answerSuggestion, useAiInsights, useAiSchedule, useConfig, useSuggestions } from "@/lib/home";
 import { clock } from "@/lib/format";
-import { aiStatusText, allDevices, C, isToday, pct, topDrivers } from "@/lib/view";
+import { aiStatusText, allDevices, C, isToday, pct, topDrivers, TRUST_LEVEL, whText } from "@/lib/view";
 
-const wh = (x?: number) => (x === undefined ? "—" : `${x < 10 ? x.toFixed(1) : Math.round(x)} Wh`);
+const wh = (x?: number) => (x === undefined ? "—" : x < 0 ? `−${whText(-x)}` : whText(x));
 
 export default function InsightsPage() {
   const { data: config } = useConfig();
@@ -15,7 +15,6 @@ export default function InsightsPage() {
   const { data: insights } = useAiInsights();
   const [expired, setExpired] = useState<Record<string, boolean>>({});
 
-  const actAt = Math.round((config?.thresholds.ai_act_at ?? 0.8) * 100);
   const pauseH = (config?.thresholds.override_pause_min ?? 120) / 60;
   const plan = Object.values(schedule ?? {})
     .filter((d) => (d.action === "schedule_on" || d.action === "keep_on") && d.title)
@@ -32,6 +31,9 @@ export default function InsightsPage() {
   const wear = Object.entries(insights?.wear ?? {});
   const labels = Object.fromEntries(allDevices(config).map((d) => [d.id, d.label]));
   const devices = Object.entries(insights?.devices ?? {});
+  const acts = devices.map(([, d]) => d.act).filter((a) => a !== undefined);
+  const actText = !acts.length ? "" : pct(Math.min(...acts)) === pct(Math.max(...acts)) ? ` (now ${pct(acts[0])})` : ` (now ${pct(Math.min(...acts))} to ${pct(Math.max(...acts))})`;
+  const trust = insights?.trust ?? [];
   const presence = insights?.presence;
   const now = insights?.presence_now;
 
@@ -81,7 +83,7 @@ export default function InsightsPage() {
         {!plan.length && <div className="empty">Nothing planned right now.</div>}
         <div className="muted" style={{ fontSize: 12.5, marginTop: 8 }}>
           A plan only runs if the sensors agree at that moment: lights wait until you walk in, fans pre-cool only when
-          someone is home. Devices that use more power need more certainty (around {actAt}%).
+          someone is home. Devices that use more power need more certainty{actText}.
         </div>
       </section>
 
@@ -117,13 +119,36 @@ export default function InsightsPage() {
         <div className="muted" style={{ fontSize: 12.5, marginTop: 8 }}>Questions disappear after 15 minutes or when the room changes.</div>
       </section>
 
+      {trust.length > 0 && (
+        <section className="card">
+          <h2 className="h-label">What it does without asking</h2>
+          {trust.map((t) => {
+            const lv = TRUST_LEVEL[t.level] ?? TRUST_LEVEL[0];
+            const what = t.text.split(":")[0];
+            return (
+              <div key={`${t.device}-${t.kind}`} className="list-row" style={{ alignItems: "flex-start" }}>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontWeight: 600 }}>{t.label}</div>
+                  <div className="muted" style={{ fontSize: 13, marginTop: 2 }}>{what.charAt(0).toUpperCase() + what.slice(1)}</div>
+                  <div className="muted num" style={{ fontSize: 12.5, marginTop: 2 }}>{lv.next(t.yes, t.ok)}</div>
+                </div>
+                <span className="tag" style={{ background: "#1F2227", color: lv.color }}>{lv.label}</span>
+              </div>
+            );
+          })}
+          <div className="muted" style={{ fontSize: 12.5, marginTop: 8 }}>
+            Three yes answers in a row and it stops asking. A no, or switching it back within 10 minutes, moves it one step down.
+          </div>
+        </section>
+      )}
+
       <section className="card">
         <h2 className="h-label">Energy and the AI today</h2>
         <div className="big-metrics" style={{ marginTop: 4 }}>
-          <div><div className="bm-v num" style={{ color: C.good }}>{wh(energy?.saved_by_ai_wh)}</div><div className="bm-l">Saved by switching off</div></div>
-          <div><div className="bm-v num">{wh(energy?.wasted_by_ai_wh)}</div><div className="bm-l">Used by wrong guesses</div></div>
+          <div><div className="bm-v num" style={{ fontSize: 21, whiteSpace: "nowrap", color: C.good }}>{wh(energy?.saved_by_ai_wh)}</div><div className="bm-l">Saved by switching off</div></div>
+          <div><div className="bm-v num" style={{ fontSize: 21, whiteSpace: "nowrap" }}>{wh(energy?.wasted_by_ai_wh)}</div><div className="bm-l">Used by wrong guesses</div></div>
           <div>
-            <div className="bm-v num" style={{ color: (energy?.ai_net_wh ?? 0) >= 0 ? C.good : C.bad }}>{wh(energy?.ai_net_wh)}</div>
+            <div className="bm-v num" style={{ fontSize: 21, whiteSpace: "nowrap", color: (energy?.ai_net_wh ?? 0) >= 0 ? C.good : C.bad }}>{wh(energy?.ai_net_wh)}</div>
             <div className="bm-l">Net saving</div>
           </div>
         </div>
@@ -199,7 +224,7 @@ export default function InsightsPage() {
         )}
         <div className="muted" style={{ fontSize: 12.5, marginTop: 8 }}>
           {m?.model ?? "Gradient Boosting"}, trained nightly on your hub with the last 16 weeks (recent days count more). When you change a device by hand,
-          the AI leaves it alone for {pauseH} hours and learns from it.
+          the AI leaves it alone for {pauseH} hours, or until you leave the room, and learns from it.
           {simulated ? " These numbers come from simulated history until your home has 3 weeks of its own data." : ""}
         </div>
       </section>

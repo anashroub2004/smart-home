@@ -16,11 +16,12 @@ import { slugId, sortedRooms } from "@/lib/view";
 
 const PINS = [4, 5, 13, 14, 18, 19, 23, 25, 26, 27, 32, 33];
 const INAS = ["0x40", "0x41", "0x42", "0x43", "0x44", "0x45"];
-const CONFIRM_MS = 10_000;
+const MAIN_METER = "0x44"; // measures the whole home on the node that lists it (docs/contract.md, home/hub/power)
+const CONFIRM_MS = 50_000; // the hub reads /config every 30 s, then the node answers
 type Status = "form" | "saving" | "done";
 type Out = NonNullable<DeviceHw["out"]>;
 
-const OUT_LABEL: Record<Out, string> = { relay: "Relay", pwm: "MOSFET (PWM)", ir: "IR remote", servo: "Servo", none: "—" };
+const OUT_LABEL: Record<Out, string> = { relay: "LED / relay", pwm: "MOSFET (PWM)", ir: "IR remote", servo: "Servo", none: "—" };
 
 function Switch({ on, onChange, disabled, label }: { on: boolean; onChange: (v: boolean) => void; disabled?: boolean; label: string }) {
   return (
@@ -49,7 +50,8 @@ export default function AddDevicePage() {
 
   const [tplId, setTplId] = useState("light");
   const tpl = templateById(tplId)!;
-  const [roomId, setRoomId] = useState("kitchen");
+  const [pickedRoom, setRoomId] = useState("");
+  const roomId = config?.rooms?.[pickedRoom] ? pickedRoom : rooms[0]?.[0] ?? "";
   const [name, setName] = useState("");
   const [nameEdited, setNameEdited] = useState(false);
   const [controllable, setControllable] = useState(true);
@@ -64,13 +66,13 @@ export default function AddDevicePage() {
   const [status, setStatus] = useState<Status>("form");
   const waiting = useRef<{ version: number; node: string; id: string; timer: ReturnType<typeof setTimeout> } | null>(null);
 
-  const room = config?.rooms?.[roomId] ?? (rooms[0] ? config?.rooms?.[rooms[0][0]] : undefined);
+  const room = config?.rooms?.[roomId];
   const node = room?.node ?? "";
 
   // pins + INA226 addresses already taken on this node
   const { usedPins, usedInas } = useMemo(() => {
     const pins = new Set<number>(config?.nodes?.[node]?.reserved_pins ?? []);
-    const inas = new Set<string>();
+    const inas = new Set<string>((config?.nodes?.[node]?.i2c ?? []).filter((a) => a === MAIN_METER));
     for (const r of Object.values(config?.rooms ?? {})) {
       if (r.node !== node) continue;
       for (const d of Object.values(r.devices ?? {})) {
@@ -148,7 +150,7 @@ export default function AddDevicePage() {
         ...(tpl.caps.status ? { status: true } : {}),
         energy: ina !== "none" ? "ina" : "estimate",
       },
-      control: effControl,
+      control: { ...effControl, button: hw.button !== undefined }, // no pin chosen = no wall switch
       rules: cleanRules,
       hw,
       watts,
@@ -179,9 +181,12 @@ export default function AddDevicePage() {
 
   const hint = monitorOnly
     ? `put the INA226 at ${ina === "none" ? "?" : ina} in series with the ${tpl.label.toLowerCase()} on the ${node} node's I2C bus (GPIO21/22). The home reads whether it is on from the current.`
+    : out === "servo"
+      ? `connect the servo's signal wire to GPIO ${pin ?? "?"} on the ${node} node, feed it from the 5V rail (not from the ESP32) and share GND.` +
+        (ina !== "none" ? ` INA226 ${ina} goes in series with its 5V wire.` : "")
     : out === "ir"
-      ? `connect an IR LED (with a transistor) to GPIO ${pin ?? "?"} on the ${node} node and point it at the ${tpl.label.toLowerCase()}.`
-      : `connect the ${out === "relay" ? "relay" : "MOSFET module"} signal to GPIO ${pin ?? "?"} on the ${node} node, share GND with the ESP32, and power the device from its own supply.` +
+      ? `connect an IR LED (with a transistor) to GPIO ${pin ?? "?"} on the ${node} node and point it at the ${tpl.label.toLowerCase()}. The room node program does not send IR yet, so the device will be saved but will not react.`
+      : `connect the ${out === "relay" ? "LED (with its resistor) or relay" : "MOSFET module"} signal to GPIO ${pin ?? "?"} on the ${node} node, share GND with the ESP32, and power the device from its own supply.` +
         (ina !== "none" ? ` INA226 ${ina} goes in series with its supply.` : "");
 
   return (
@@ -260,11 +265,11 @@ export default function AddDevicePage() {
             <div>
               <div className="h-label">5 · Who can change it?</div>
               <Row title="The app"><Switch on={control.app} onChange={(v) => setControl({ ...control, app: v })} label="App" /></Row>
-              <Row title="A wall button" sub="A physical button on the node — works without internet">
+              <Row title="A wall switch" sub="A switch on the node, works without internet">
                 <Switch on={control.button} onChange={(v) => { setControl({ ...control, button: v }); if (v && buttonPin === null) setButtonPin(freePin(pin)); }} label="Wall switch" />
               </Row>
               <Row title="Automation rules"><Switch on={control.rules} onChange={(v) => setControl({ ...control, rules: v })} label="Rules" /></Row>
-              <Row title="The AI" sub="Learns your routine and only ever switches it ON">
+              <Row title="The AI" sub="Learns your routine, switches it on for you and off when nobody needs it">
                 <Switch on={control.ai} onChange={(v) => setControl({ ...control, ai: v })} label="AI" />
               </Row>
               {control.rules && (
@@ -272,7 +277,7 @@ export default function AddDevicePage() {
                   <Row title="Turn off when the room is empty" sub={`After ${config.thresholds.empty_room_off_min} min`}>
                     <Switch on={!!rules.off_when_empty} onChange={(v) => setRules({ ...rules, off_when_empty: v })} label="Off when empty" />
                   </Row>
-                  <Row title="Turn on when dark and someone is there" sub={`Below ${config.thresholds.light_on_lux} lx`}>
+                  <Row title="Turn on when dark and someone is there" sub={`Below ${config.thresholds.light_on_lux} lx, as you walk in`}>
                     <Switch on={!!rules.on_when_dark} onChange={(v) => setRules({ ...rules, on_when_dark: v })} label="On when dark" />
                   </Row>
                   <Row title="Follow the room temperature" sub={`On above ${config.thresholds.fan_on_temp}°C, off below ${config.thresholds.fan_off_temp}°C`}>
@@ -288,7 +293,7 @@ export default function AddDevicePage() {
             {controllable && (
               <>
                 <div className="scenes" role="group" aria-label="Output type" style={{ flexWrap: "wrap", marginBottom: 10 }}>
-                  {(["relay", "pwm", "ir"] as Out[]).map((o) => (
+                  {(["relay", "servo", "pwm", "ir"] as Out[]).map((o) => (
                     <button key={o} type="button" className={out === o ? "scene on" : "scene"} onClick={() => setOut(o)}>{OUT_LABEL[o]}</button>
                   ))}
                 </div>
@@ -304,7 +309,7 @@ export default function AddDevicePage() {
                 </div>
                 {control.button && (
                   <>
-                    <div className="muted" style={{ fontSize: 12.5, margin: "12px 0 8px" }}>Wall switch pin</div>
+                    <div className="muted" style={{ fontSize: 12.5, margin: "12px 0 8px" }}>Wall switch pin{buttonPin === null ? " (choose one, or it has no wall switch)" : ""}</div>
                     <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
                       {PINS.map((p) => {
                         const used = usedPins.has(p) || p === pin;
@@ -331,7 +336,7 @@ export default function AddDevicePage() {
               })}
             </div>
             <Row title="Rated power" sub="Used for estimates and for the AI's energy features">
-              <input className="num-input num" type="number" min={0} step={0.1} value={watts} onChange={(e) => setWatts(Number(e.target.value) || 0)} aria-label="Rated power in watts" />
+              <input className="num-input num" type="number" min={0} step={0.01} value={watts} onChange={(e) => setWatts(Number(e.target.value) || 0)} aria-label="Rated power in watts" />
             </Row>
           </div>
 
@@ -341,7 +346,7 @@ export default function AddDevicePage() {
 
           <button type="button" className="btn btn-light btn-block" disabled={status === "saving" || !name.trim() || missingPin || missingSensor} onClick={save}>
             {status === "saving" && <span className="spin" />}
-            {status === "saving" ? `Sending to the ${node} node…` : missingSensor ? "Choose a power sensor" : missingPin ? "Choose a pin" : "Save and connect"}
+            {status === "saving" ? `Waiting for the ${node} node (up to a minute)…` : missingSensor ? "Choose a power sensor" : missingPin ? "Choose a pin" : "Save and connect"}
           </button>
         </section>
       )}

@@ -30,7 +30,7 @@ export function AlertOverlay() {
       </div>
       <div style={{ marginTop: "auto", display: "flex", flexDirection: "column", gap: 10, maxWidth: 480, width: "100%" }}>
         <button type="button" className="btn btn-danger btn-block" onClick={() => { ackAlert(a.id); router.push("/security"); }}>
-          View camera clip
+          Open security
         </button>
         <button type="button" className="btn btn-block" style={{ background: "#2A1716" }} onClick={() => ackAlert(a.id)}>
           Dismiss

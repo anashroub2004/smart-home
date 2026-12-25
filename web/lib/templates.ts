@@ -25,15 +25,15 @@ const DIM = { steps: [30, 60, 100], labels: ["Dim", "Medium", "Bright"] };
 
 export const TEMPLATES: DeviceTemplate[] = [
   {
-    id: "light", label: "Light", icon: "light", hint: "Relay. Turns on when it is dark and someone is there.",
-    caps: { power: "write", energy: "ina" }, control: ALL,
-    rules: { off_when_empty: true, on_when_dark: true }, out: "relay", watts: 1.2,
+    id: "light", label: "Light", icon: "light", hint: "LED or relay. Turns on when you walk into a dark room.",
+    caps: { power: "write", energy: "estimate" }, control: ALL,
+    rules: { off_when_empty: true, on_when_dark: true }, out: "relay", watts: 0.06,
     levelOption: { label: "Dimmable", ...DIM },
   },
   {
-    id: "fan", label: "Fan", icon: "fan", hint: "MOSFET (PWM) for speed. Follows the room temperature.",
+    id: "fan", label: "Fan", icon: "fan", hint: "Turning servo (FS90R) with three speeds. Follows the room temperature.",
     caps: { power: "write", level: SPEED, energy: "ina" }, control: ALL,
-    rules: { off_when_empty: true, follow_temp: true }, out: "pwm", watts: 2.4,
+    rules: { off_when_empty: true, follow_temp: true }, out: "servo", watts: 1,
     levelOption: { label: "Speed control", ...SPEED },
   },
   {
@@ -47,9 +47,9 @@ export const TEMPLATES: DeviceTemplate[] = [
     rules: {}, out: "relay", watts: 5,
   },
   {
-    id: "washer", label: "Washer", icon: "washer", hint: "Started by you only — never by rules or the AI.",
-    caps: { power: "write", status: true, energy: "ina" }, control: { app: true, button: true, rules: false, ai: false },
-    rules: {}, out: "pwm", watts: 3.6,
+    id: "washer", label: "Washer", icon: "washer", hint: "Turning servo (FS90R). Started by you only, never by rules or the AI.",
+    caps: { power: "write", status: true, energy: "ina" }, control: { app: true, button: false, rules: false, ai: false },
+    rules: {}, out: "servo", watts: 1.2,
   },
   {
     id: "pump", label: "Water pump", icon: "pump", hint: "Relay. Manual or by your own rules.",

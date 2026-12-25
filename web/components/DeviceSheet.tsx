@@ -21,7 +21,7 @@ import {
   useSummaries,
 } from "@/lib/home";
 import { clock, dayKey } from "@/lib/format";
-import { appControllable, defaultLevel, deviceWatts, findDevice, isLock, isMonitorOnly, isToday, levelLabel, pct, topDrivers } from "@/lib/view";
+import { appControllable, defaultLevel, deviceWatts, findDevice, isLock, isMonitorOnly, isToday, levelLabel, nodeUi, pct, topDrivers, wattsText, whText } from "@/lib/view";
 import { SourceTag } from "./EventItem";
 import { IClose } from "./Icons";
 import { useToast } from "./Toast";
@@ -93,7 +93,8 @@ function DeviceSheet({ id, onClose }: { id: string; onClose: () => void }) {
     if (!dev) return <p className="muted">This device is no longer in the configuration.</p>;
     const { cfg, room, node, roomId } = dev;
     const st = state?.devices?.[id];
-    const offline = nodes?.[node]?.online === false;
+    const conn = nodeUi(nodes, node);
+    const offline = conn !== "online";
     const pending = cmd.ui === "pending";
     const controllable = appControllable(cfg);
     const monitor = isMonitorOnly(cfg);
@@ -132,7 +133,7 @@ function DeviceSheet({ id, onClose }: { id: string; onClose: () => void }) {
             : "Pause the AI to keep full control";
 
     const stateText = offline
-      ? "Not responding"
+      ? conn === "never" ? "Not connected yet" : "Not responding"
       : pending
         ? "Updating…"
         : lock
@@ -223,8 +224,8 @@ function DeviceSheet({ id, onClose }: { id: string; onClose: () => void }) {
 
         {!lock && cfg.caps.energy !== "none" && (
           <div className="big-metrics">
-            <div className="bm"><div className="bm-v num" style={{ fontSize: 22 }}>{st?.v ? `${w.toFixed(1)} W` : "0 W"}</div><div className="bm-l">Using now</div></div>
-            <div className="bm"><div className="bm-v num" style={{ fontSize: 22 }}>{todayWh.toFixed(1)} Wh</div><div className="bm-l">Today</div></div>
+            <div className="bm"><div className="bm-v num" style={{ fontSize: 22 }}>{wattsText(w)}</div><div className="bm-l">Using now</div></div>
+            <div className="bm"><div className="bm-v num" style={{ fontSize: 22 }}>{whText(todayWh)}</div><div className="bm-l">Today</div></div>
             <div className="bm"><div className="bm-v num" style={{ fontSize: 22 }}>{hoursText(hoursOn)}</div><div className="bm-l">On today</div></div>
           </div>
         )}
