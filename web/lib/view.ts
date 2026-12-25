@@ -1,6 +1,6 @@
 // Turns contract data into the words and colours the design uses. No Firebase here.
 
-import type { Alert, DeviceConfig, DeviceState, EventGroup, HomeConfig, RoomConfig } from "./contract";
+import type { Alert, DeviceConfig, DeviceState, EventGroup, HomeConfig, HomeState, NodeStatus, RoomConfig, RoomState } from "./contract";
 
 // ---------------------------------------------------------------- capabilities
 
@@ -33,13 +33,18 @@ export function deviceWatts(cfg: DeviceConfig, st?: DeviceState): number {
   return cfg.caps.level ? (cfg.watts * (st.level ?? 70)) / 100 : cfg.watts;
 }
 
+/** "0.06 W", "1.7 W", "0 W" — the mockup's LEDs draw far below 0.1 W, one digit would round them away. */
+const small = (x: number, unit: string) => `${x < 0.005 ? "0" : x < 1 ? x.toFixed(2) : x.toFixed(1)} ${unit}`;
+export const wattsText = (w?: number) => small(w ?? 0, "W");
+export const whText = (wh?: number) => small(wh ?? 0, "Wh");
+
 /** Text under the device name on a tile — same wording as the prototype. */
 export function tileState(cfg: DeviceConfig, st: DeviceState | undefined, offline: boolean, pending: boolean): string {
   if (offline) return "Not responding";
   if (pending) return "Updating…";
   if (isLock(cfg)) return st?.v ? "Unlocked" : "Locked";
   if (!st?.v) return "Off";
-  const w = cfg.caps.energy === "none" ? "" : ` · ${deviceWatts(cfg, st).toFixed(1)} W`;
+  const w = cfg.caps.energy === "none" ? "" : ` · ${wattsText(deviceWatts(cfg, st))}`;
   if (cfg.caps.level) return `${levelLabel(cfg, st.level)}${w}`;
   if (cfg.caps.mode && st.mode) return `${st.mode}${w}`;
   if (cfg.caps.status) return `${st.status ?? "Running"}${w}`;
@@ -98,6 +103,71 @@ export function sortedRooms(config: HomeConfig | null, includeHidden = false): [
 }
 
 export const hasClimate = (r: RoomConfig) => (r.sensors ?? []).includes("temp");
+
+/** The device with a lock (the front door), whatever its id is. */
+export const findLock = (config: HomeConfig | null) => allDevices(config).find((d) => isLock(d.cfg)) ?? null;
+
+// ---------------------------------------------------------------- is the hardware there?
+
+/** The nodes repeat their readings every 60 s, so a hub silent for this long is not running (or has no internet). */
+export const HUB_SILENT_MS = 3 * 60_000;
+export const hubSilent = (state: HomeState | null, now = Date.now()) => !!state && now - (state.updated_at ?? 0) > HUB_SILENT_MS;
+
+/** "never" = in /config but it has not connected once (the door node until its parts arrive). */
+export type NodeUi = "online" | "offline" | "never";
+export function nodeUi(nodes: Record<string, NodeStatus> | null, id: string): NodeUi {
+  if (!nodes) return "online"; // still loading: don't flash "offline"
+  if (!nodes[id]) return "never";
+  return nodes[id].online ? "online" : "offline";
+}
+
+// ---------------------------------------------------------------- presence and light (same rules as pi/house_state.py)
+
+/**
+ * How the hub knows someone is in the room:
+ *  radar    a mmWave radar, sees you sitting still
+ *  doorway  an FC-51 at the door, the hub counts who passes
+ *  motion   an FC-51 in the room, occupied for a while after the last motion
+ */
+export function presenceKind(room: RoomConfig): "radar" | "doorway" | "motion" | null {
+  if (!(room.sensors ?? []).includes("occ")) return null;
+  const hw = (room.hardware ?? []).join(" ").toLowerCase();
+  if (hw.includes("mmwave")) return "radar";
+  return hw.includes("fc-51") && hw.includes("doorway") ? "doorway" : "motion";
+}
+
+/** One line under "Someone here" / "Empty". */
+export function presenceText(room: RoomConfig, rs: RoomState | undefined, config: HomeConfig): string {
+  const kind = presenceKind(room);
+  if (!kind) return "This room has no presence sensor.";
+  const since = rs?.occ_since ? minutesText(Date.now() - rs.occ_since) : null;
+  if (kind === "radar")
+    return rs?.occ
+      ? rs.mmwave === 0 ? "Seen moving by the motion sensor" : "Seen by the radar · works even when you sit still"
+      : `The radar sees nobody${since ? ` for ${since}` : ""}`;
+  if (kind === "doorway")
+    return rs?.occ
+      ? `Came in through the door${since ? ` ${since} ago` : ""} · the hub counts who passes`
+      : `Nobody inside${since ? ` for ${since}` : ""} · the hub counts who passes the door`;
+  const hold = Math.round((room.pir_hold_s ?? config.thresholds.pir_hold_s ?? 300) / 60);
+  return rs?.occ ? `Motion seen · stays occupied for ${hold} min after the last motion` : `No motion${since ? `, empty for ${since}` : ""}`;
+}
+
+/** Where a room without its own light sensor gets "dark" from; null when it has one or no device needs it
+ *  (`needed` = a device that will need it is being added). */
+export function lightNote(config: HomeConfig, roomId: string, needed = false): string | null {
+  const room = config.rooms[roomId];
+  if ((room?.sensors ?? []).includes("lux")) return null;
+  if (!needed && !Object.values(room?.devices ?? {}).some((d) => d.rules?.on_when_dark)) return null;
+  if (room.windowless) return "No window, so it always counts as dark.";
+  const from = sortedRooms(config, true)
+    .filter(([id, r]) => id !== roomId && (r.sensors ?? []).includes("lux"))
+    .sort(([, a], [, b]) => Number(a.node !== room.node) - Number(b.node !== room.node))[0];
+  return from ? `Light level comes from the ${from[1].name.toLowerCase()} sensor.` : null;
+}
+
+/** A photoresistor gives an estimate, a BH1750 a real measurement. */
+export const luxIsEstimate = (room: RoomConfig) => (room.hardware ?? []).some((h) => /\bldr\b/i.test(h));
 
 /** "kitchen_light", "kitchen_light_2", … */
 export function slugId(base: string, taken: (id: string) => boolean): string {
@@ -172,6 +242,7 @@ export const DRIVER_LABEL: Record<string, string> = {
   presence: "Someone there",
   temperature: "Temperature",
   light: "Daylight",
+  humidity: "Humidity",
   "other devices": "Other devices",
   other: "Other",
 };
@@ -189,6 +260,13 @@ export function aiStatusText(status?: string, days?: number): { text: string; co
   if (status === "relearning") return { text: "Relearning", color: C.warn };
   return { text: `Learning · ${days ?? 0} of 21 days`, color: C.muted };
 }
+
+/** The trust ladder (ai/trust.py): what the AI may do without asking, and what moves it up. */
+export const TRUST_LEVEL = [
+  { label: "Asks first", color: C.muted, next: (yes: number) => `${yes} of 3 yes answers in a row` },
+  { label: "Does it and tells you", color: "#C9A7FF", next: (_: number, ok: number) => `${ok} of 5 times without an undo` },
+  { label: "Does it by itself", color: C.good, next: () => "Undo it once and it tells you again" },
+];
 
 export const WASTE_CAUSE: Record<string, { label: string; hint: string; color: string }> = {
   forgotten: { label: "Left on in an empty room", hint: "Nothing was going to switch it off", color: C.bad },

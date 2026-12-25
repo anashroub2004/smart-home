@@ -4,7 +4,7 @@ import { useMemo } from "react";
 import { ICheck } from "@/components/Icons";
 import { useConfig, useEnergyDaily, useEnergyWaste, useEvents, useHomeState } from "@/lib/home";
 import { clock, dayKey } from "@/lib/format";
-import { allDevices, C, isToday, WASTE_CAUSE } from "@/lib/view";
+import { allDevices, C, isToday, WASTE_CAUSE, wattsText, whText } from "@/lib/view";
 
 const total = (d?: Record<string, number>) => Object.values(d ?? {}).reduce((a, b) => a + b, 0);
 
@@ -62,6 +62,10 @@ export default function EnergyPage() {
     return rows.sort((a, b) => b.wh - a.wh).map((r) => ({ ...r, pct: `${(r.wh / max) * 100}%` }));
   }, [config, today]);
 
+  const withEnergy = (kind: string) => allDevices(config).filter((d) => d.cfg.caps?.energy === kind).map((d) => d.label.toLowerCase());
+  const measured = withEnergy("ina");
+  const estimated = withEnergy("estimate");
+
   return (
     <>
       <h1 style={{ margin: 0, fontSize: 28, fontWeight: 700 }}>Energy</h1>
@@ -76,10 +80,10 @@ export default function EnergyPage() {
               <span style={{ color: diffPct <= 0 ? C.good : C.warn, fontWeight: 700 }}>
                 {Math.abs(diffPct)}% {diffPct <= 0 ? "less" : "more"}
               </span>{" "}
-              than yesterday at this time ·{" "}
+              than yesterday's average pace ·{" "}
             </>
           )}
-          using <span className="num" style={{ color: "#F2F3F5", fontWeight: 700 }}>{(state?.power_w ?? 0).toFixed(1)} W</span> now
+          using <span className="num" style={{ color: "#F2F3F5", fontWeight: 700 }}>{wattsText(state?.power_w)}</span> now
         </div>
       </section>
 
@@ -89,7 +93,7 @@ export default function EnergyPage() {
         </div>
         <div style={{ flex: 1 }}>
           <div style={{ fontWeight: 700, fontSize: 15 }}>
-            Waste stopped today · <span className="num">{wasteWh.toFixed(1)} Wh</span>
+            Waste stopped today · <span className="num">{whText(wasteWh)}</span>
           </div>
           {waste.slice(0, 5).map((e, i) => (
             <div key={e.id} className="list-row" style={i === 0 ? { paddingTop: 10 } : undefined}>
@@ -102,7 +106,7 @@ export default function EnergyPage() {
       </section>
 
       <section className="card">
-        <h2 className="h-label">Wasted today · <span className="num">{wasted.total.toFixed(1)} Wh</span></h2>
+        <h2 className="h-label">Wasted today · <span className="num">{whText(wasted.total)}</span></h2>
         {wasted.causes.map((c) => (
           <div key={c.id} className="list-row" style={{ alignItems: "flex-start" }}>
             <span className="dot" style={{ background: WASTE_CAUSE[c.id].color, marginTop: 6 }} />
@@ -111,17 +115,17 @@ export default function EnergyPage() {
               <div className="muted" style={{ fontSize: 12.5, marginTop: 2 }}>{WASTE_CAUSE[c.id].hint}</div>
             </div>
             <div className="conf" style={{ maxWidth: 90, marginTop: 7 }}><span style={{ width: c.pct, background: WASTE_CAUSE[c.id].color }} /></div>
-            <span className="num" style={{ width: 64, textAlign: "right" }}>{c.wh.toFixed(1)} Wh</span>
+            <span className="num" style={{ width: 64, textAlign: "right" }}>{whText(c.wh)}</span>
           </div>
         ))}
         {wasted.devices.length > 0 && (
           <div className="muted" style={{ fontSize: 12.5, marginTop: 8 }}>
-            Most: {wasted.devices.map((d) => `${d.name} ${d.wh.toFixed(1)} Wh`).join(" · ")}
+            Most: {wasted.devices.map((d) => `${d.name} ${whText(d.wh)}`).join(" · ")}
           </div>
         )}
         {!wasted.causes.length && <div className="empty">No energy used in empty rooms today.</div>}
         <div className="muted" style={{ fontSize: 12, marginTop: 8 }}>
-          Counted only while the radar and the motion sensor both see an empty room.
+          Counted only while the sensors confirm that the room is empty.
         </div>
       </section>
 
@@ -145,11 +149,13 @@ export default function EnergyPage() {
           <div key={b.name} className="list-row">
             <span style={{ flex: 1 }}>{b.name}</span>
             <div className="conf" style={{ maxWidth: 120 }}><span style={{ width: b.pct, background: "#ECEEF1" }} /></div>
-            <span className="num" style={{ width: 64, textAlign: "right" }}>{b.wh.toFixed(1)} Wh</span>
+            <span className="num" style={{ width: 64, textAlign: "right" }}>{whText(b.wh)}</span>
           </div>
         ))}
         <div className="muted" style={{ fontSize: 12, marginTop: 8 }}>
-          Measured per device by INA226 sensors. Base load is the hub, nodes and sensors.
+          {measured.length > 0 && <>Measured by INA226 sensors: {measured.join(", ")}. </>}
+          {estimated.length > 0 && <>Estimated from the rated power: {estimated.join(", ")}. </>}
+          The hub, nodes and sensors are the whole home minus these devices, or an estimate while the main meter is silent.
         </div>
       </section>
     </>

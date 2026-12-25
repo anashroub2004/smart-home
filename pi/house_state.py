@@ -107,6 +107,28 @@ class HouseState:
             self.devices.setdefault(dev, {"v": 0})
         for node in config.get("nodes") or {}:
             self.nodes.setdefault(node, {"online": False, "version": None})
+        self.forget_removed(config)
+
+    def forget_removed(self, config):
+        """What the app removed from /config (a room, a device, a board, one sensor of a room) must leave the
+        picture too: a leftover room or device has no /config entry any more, and looking it up would fail."""
+        for rid in [r for r in self.rooms if not (config["rooms"].get(r) or {}).get("sensors")]:
+            del self.rooms[rid]
+        for dev in [d for d in self.devices if d not in self.dev_room]:
+            del self.devices[dev]
+        for node in [n for n in self.nodes if n not in (config.get("nodes") or {})]:
+            del self.nodes[node]
+        for rid, room in self.rooms.items():
+            rc = config["rooms"][rid]
+            sensors, hw = rc["sensors"], " ".join(rc.get("hardware") or []).lower()
+            gone = [k for k in SENSORS if k not in sensors]
+            if "occ" not in sensors:
+                gone += list(PRESENCE)
+            elif hw and "mmwave" not in hw:
+                gone.append("mmwave")           # else the room would wait for a radar that is not there
+            gone = [k for k in gone if room.pop(k, None) is not None]
+            if gone:
+                self.l.room_changed(rid)
 
     def dev_cfg(self, dev):
         return self.config["rooms"][self.dev_room[dev]]["devices"][dev]

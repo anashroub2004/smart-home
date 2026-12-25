@@ -86,10 +86,14 @@ export interface RoomConfig {
   devices?: Record<string, DeviceConfig>;
 }
 
+/** Which ESP32 board it is, by its number of pins. Only for drawings: the GPIO numbers are the same. */
+export type BoardType = "esp32-30" | "esp32-38";
+
 export interface NodeConfig {
   name: string;
   reserved_pins: number[];
   i2c: string[];
+  board?: BoardType;
 }
 
 export type SceneValue = number | { v: number; level?: number; mode?: string };

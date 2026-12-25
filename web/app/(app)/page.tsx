@@ -6,7 +6,9 @@ import { RoomBlock } from "@/components/RoomBlock";
 import { IBell, IGear, IHistory, IHouse, ILeave, IMoon, ISparkle } from "@/components/Icons";
 import { answerSuggestion, applyScene, useAiSchedule, useAlerts, useConfig, useConnected, useHomeState, useNodes, useSuggestions } from "@/lib/home";
 import { useActivitySeen } from "@/lib/seen";
-import { C, dateLine, greeting, sortedRooms } from "@/lib/view";
+import { timeAgo } from "@/lib/format";
+import { roomStatus } from "@/lib/sensors";
+import { C, dateLine, greeting, hubSilent, nodeUi, sortedRooms } from "@/lib/view";
 
 const SCENE_ICON: Record<string, typeof IHouse> = { home: IHouse, away: ILeave, sleep: IMoon };
 
@@ -30,19 +32,20 @@ export default function HomePage() {
     return (
       <div className="card">
         <div style={{ fontWeight: 700 }}>No configuration yet</div>
-        <div className="muted" style={{ fontSize: 13.5, marginTop: 4 }}>Start the simulator: python pi/sim_house.py --fast</div>
+        <div className="muted" style={{ fontSize: 13.5, marginTop: 4 }}>Start the hub (or, on a computer, the simulator: python pi/sim_house.py --fast)</div>
       </div>
     );
 
-  const rooms = sortedRooms(config);
-  const offlineNodes = Object.entries(nodes ?? {}).filter(([, n]) => !n.online).map(([id]) => id);
+  const rooms = sortedRooms(config).filter(([id, r]) => roomStatus(id, r, state, nodes) === "ready"); // the rest waits in Settings
+  const offlineNodes = Object.entries(nodes ?? {}).filter(([id, n]) => !n.online && config.nodes[id]).map(([id]) => id);
   const lockout = (state?.door?.lockout_until ?? 0) > Date.now();
-  const occCount = rooms.filter(([id, r]) => state?.rooms?.[id]?.occ && !offlineNodes.includes(r.node)).length;
+  const occCount = rooms.filter(([id, r]) => state?.rooms?.[id]?.occ && nodeUi(nodes, r.node) === "online").length;
   const power = state?.power_w ?? 0;
 
   let statusText = `All quiet · ${occCount} ${occCount === 1 ? "room" : "rooms"} occupied · ${power.toFixed(1)} W`;
   let statusDot = C.good;
   if (!connected) [statusText, statusDot] = ["Reconnecting to your home…", C.warn];
+  else if (hubSilent(state, now.getTime())) [statusText, statusDot] = [`The hub stopped reporting · last update ${timeAgo(state?.updated_at)}`, C.warn];
   else if (offlineNodes.length) [statusText, statusDot] = [`${config.nodes[offlineNodes[0]]?.name ?? offlineNodes[0]} is offline`, C.warn];
   else if (lockout) [statusText, statusDot] = ["Front door keypad is locked", C.warn];
 
@@ -121,7 +124,7 @@ export default function HomePage() {
           {!plan.length && (
             <div className="tl-item">
               <div style={{ fontSize: 14, fontWeight: 600 }}>Nothing planned</div>
-              <div className="muted" style={{ fontSize: 12.5, marginTop: 2 }}>The AI only acts when it is at least 80% sure.</div>
+              <div className="muted" style={{ fontSize: 12.5, marginTop: 2 }}>The AI acts when it is sure enough. Otherwise it asks you.</div>
             </div>
           )}
         </div>
@@ -129,7 +132,7 @@ export default function HomePage() {
 
       <div className="rooms-grid">
         {rooms.map(([id, room]) => (
-          <RoomBlock key={id} id={id} room={room} state={state?.rooms?.[id]} devices={state?.devices} offline={nodes?.[room.node]?.online === false} />
+          <RoomBlock key={id} id={id} room={room} state={state?.rooms?.[id]} devices={state?.devices} offline={nodeUi(nodes, room.node) !== "online"} />
         ))}
       </div>
     </>

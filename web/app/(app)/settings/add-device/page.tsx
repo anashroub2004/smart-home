@@ -1,349 +1,407 @@
 "use client";
 
-// Add ANY device: pick a template (or Custom), then adjust what it can do, who may change it,
-// which automation applies and how it is wired. Saved to /config; the node must confirm the new version.
+// Add ANY device in five steps: choose it, answer the questions that matter for it, connect it from a drawing,
+// try it, then pick what the home may do by itself. Pins and the power sensor's address are chosen for you
+// ("Advanced" changes them). Nothing is saved before "try it"; automation starts only after the last step.
 
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { DeviceIcon } from "@/components/DeviceIcon";
 import { ICheck } from "@/components/Icons";
-import { ScreenHeader } from "@/components/ScreenHeader";
+import { StepHeader } from "@/components/StepHeader";
 import { useToast } from "@/components/Toast";
-import type { DeviceConfig, DeviceControl, DeviceHw, DeviceRules } from "@/lib/contract";
-import { addDevice, removeDevice, useConfig, useNodes } from "@/lib/home";
-import { TEMPLATES, templateById } from "@/lib/templates";
-import { slugId, sortedRooms } from "@/lib/view";
+import { TryDevice } from "@/components/TryDevice";
+import { WireGuide } from "@/components/WireGuide";
+import { DEVICE_PINS } from "@/lib/boards";
+import type { DeviceConfig, HomeConfig } from "@/lib/contract";
+import { removeDevice, saveConfig, updateDevice, useConfig, useNodes } from "@/lib/home";
+import { answersFor, buildDevice, kindOf, suggestionsFor, templateById, TEMPLATES, withSuggestions, type Answers, type Wires } from "@/lib/templates";
+import { setUnfinished, unfinished } from "@/lib/unfinished";
+import { lightNote, nodeUi, slugId, sortedRooms } from "@/lib/view";
+import { checksFor, INA_PADS, switchChecks, wiringFor } from "@/lib/wiring";
 
-const PINS = [4, 5, 13, 14, 18, 19, 23, 25, 26, 27, 32, 33];
-const INAS = ["0x40", "0x41", "0x42", "0x43", "0x44", "0x45"];
-const CONFIRM_MS = 10_000;
-type Status = "form" | "saving" | "done";
-type Out = NonNullable<DeviceHw["out"]>;
+const MAIN_METER = "0x44"; // measures the whole home on the node that lists it (docs/contract.md, home/hub/power)
+const INAS = ["0x40", "0x41", "0x42", "0x43", MAIN_METER, "0x45"];
+const NODE_MAX_DEVICES = 8; // MAX_DEV in firmware/room_node
+const CONFIRM_MS = 50_000; // the hub reads /config every 30 s, then the node answers
+const STEPS = ["Choose", "A few questions", "Connect", "Try it", "Suggestions"];
 
-const OUT_LABEL: Record<Out, string> = { relay: "Relay", pwm: "MOSFET (PWM)", ir: "IR remote", servo: "Servo", none: "—" };
+type Saved = { id: string; room: string; device: DeviceConfig };
+type Link_ = "waiting" | "silent" | "ready"; // step "Try it": is the node ready?
 
-function Switch({ on, onChange, disabled, label }: { on: boolean; onChange: (v: boolean) => void; disabled?: boolean; label: string }) {
-  return (
-    <button type="button" className={on ? "sw on" : "sw"} aria-pressed={on} aria-label={label} disabled={disabled} onClick={() => onChange(!on)}>
-      <span className="k" />
-    </button>
-  );
+/** What is still free on a room's node. `own` = the device being added, once it is saved. */
+function freeOn(config: HomeConfig, node: string, own?: string) {
+  const pins = new Set<number>(config.nodes?.[node]?.reserved_pins ?? []);
+  const inas = new Set<string>((config.nodes?.[node]?.i2c ?? []).filter((a) => a === MAIN_METER));
+  let devices = 0;
+  for (const r of Object.values(config.rooms)) {
+    if (r.node !== node) continue;
+    for (const [id, d] of Object.entries(r.devices ?? {})) {
+      if (id === own) continue;
+      devices++;
+      if (d.hw?.pin !== undefined) pins.add(d.hw.pin);
+      if (d.hw?.button !== undefined) pins.add(d.hw.button);
+      if (d.hw?.ina) inas.add(d.hw.ina);
+    }
+  }
+  return { pins: DEVICE_PINS.filter((p) => !pins.has(p)), inas: INAS.filter((a) => !inas.has(a)), devices: NODE_MAX_DEVICES - devices };
 }
 
-function Row({ title, sub, children }: { title: string; sub?: string; children: ReactNode }) {
-  return (
-    <div className="sw-row">
-      <div className="txt">{title}{sub && <small>{sub}</small>}</div>
-      {children}
-    </div>
-  );
-}
+const sameDevice = (a: DeviceConfig, b: DeviceConfig) => JSON.stringify({ ...a, added_at: 0 }) === JSON.stringify({ ...b, added_at: 0 });
 
 export default function AddDevicePage() {
   const toast = useToast();
   const { data: config } = useConfig();
   const { data: nodes } = useNodes();
-  const rooms = sortedRooms(config);
-  const latestConfig = useRef(config);
-  latestConfig.current = config;
+  const latest = useRef(config);
+  latest.current = config;
 
+  const [step, setStep] = useState(0);
+  const [showMore, setShowMore] = useState(false);
   const [tplId, setTplId] = useState("light");
+  const [picked, setPicked] = useState<Answers>({});
+  const [pickedRoom, setPickedRoom] = useState("");
+  const [typedName, setTypedName] = useState<string | null>(null);
+  const [own, setOwn] = useState<Wires>({}); // chosen by hand under Advanced
+  const [typedWatts, setTypedWatts] = useState<number | null>(null);
+  const [saved, setSaved] = useState<Saved | null>(null);
+  const [link, setLink] = useState<Link_>("waiting");
+  const [choice, setChoice] = useState<Record<string, boolean>>({});
+  const [busy, setBusy] = useState(false);
+  const waiting = useRef<{ version: number; node: string; timer: ReturnType<typeof setTimeout> } | null>(null);
+
   const tpl = templateById(tplId)!;
-  const [roomId, setRoomId] = useState("kitchen");
-  const [name, setName] = useState("");
-  const [nameEdited, setNameEdited] = useState(false);
-  const [controllable, setControllable] = useState(true);
-  const [withLevel, setWithLevel] = useState(false);
-  const [control, setControl] = useState<DeviceControl>(tpl.control);
-  const [rules, setRules] = useState<DeviceRules>(tpl.rules);
-  const [out, setOut] = useState<Out>(tpl.out);
-  const [pin, setPin] = useState<number | null>(null);
-  const [buttonPin, setButtonPin] = useState<number | null>(null);
-  const [ina, setIna] = useState("none");
-  const [watts, setWatts] = useState(tpl.watts);
-  const [status, setStatus] = useState<Status>("form");
-  const waiting = useRef<{ version: number; node: string; id: string; timer: ReturnType<typeof setTimeout> } | null>(null);
-
-  const room = config?.rooms?.[roomId] ?? (rooms[0] ? config?.rooms?.[rooms[0][0]] : undefined);
+  const { questions, answers } = answersFor(tpl, picked);
+  const kind = kindOf(answers);
+  const rooms = sortedRooms(config);
+  const roomId = config?.rooms?.[pickedRoom] ? pickedRoom : rooms[0]?.[0] ?? "";
+  const room = config?.rooms?.[roomId];
   const node = room?.node ?? "";
+  const free = useMemo(() => (config ? freeOn(config, node, saved?.id) : { pins: [], inas: [], devices: 0 }), [config, node, saved?.id]);
 
-  // pins + INA226 addresses already taken on this node
-  const { usedPins, usedInas } = useMemo(() => {
-    const pins = new Set<number>(config?.nodes?.[node]?.reserved_pins ?? []);
-    const inas = new Set<string>();
-    for (const r of Object.values(config?.rooms ?? {})) {
-      if (r.node !== node) continue;
-      for (const d of Object.values(r.devices ?? {})) {
-        if (d.hw?.pin !== undefined) pins.add(d.hw.pin);
-        if (d.hw?.button !== undefined) pins.add(d.hw.button);
-        if (d.hw?.ina) inas.add(d.hw.ina);
-      }
-    }
-    return { usedPins: pins, usedInas: inas };
-  }, [config, node]);
+  // pins and address: what was chosen by hand when it is still free, else the first free one
+  const wires: Wires = {};
+  if (kind !== "monitor") wires.pin = free.pins.find((p) => p === own.pin) ?? free.pins.find((p) => p !== own.button);
+  if (answers.sw === "yes") wires.button = free.pins.find((p) => p === own.button && p !== wires.pin) ?? free.pins.find((p) => p !== wires.pin);
+  if (answers.ina === "yes") wires.ina = free.inas.find((a) => a === own.ina) ?? free.inas[0];
 
-  const freePin = (except?: number | null) => PINS.find((p) => !usedPins.has(p) && p !== except) ?? null;
+  const problem =
+    free.devices < 1 ? `The ${node} node already runs ${NODE_MAX_DEVICES} devices, its limit. Choose another room or remove a device.`
+    : (kind !== "monitor" && wires.pin === undefined) || (answers.sw === "yes" && wires.button === undefined)
+      ? `The ${node} node has no free pin for this. Choose another room, remove a device${answers.sw === "yes" ? ", or leave out the wall switch" : ""}.`
+    : answers.ina === "yes" && !wires.ina ? `The ${node} node has no address left for another power sensor.`
+    : null;
 
-  // a new template resets the form to its defaults
+  const names = new Set(rooms.flatMap(([, r]) => Object.entries(r.devices ?? {}).filter(([id]) => id !== saved?.id).map(([, d]) => d.name.toLowerCase())));
+  let autoName = tpl.id === "custom" || !room ? "" : `${room.name} ${tpl.label === "TV" ? "TV" : tpl.label.toLowerCase()}`;
+  if (names.has(autoName.toLowerCase())) {
+    let n = 2;
+    while (names.has(`${autoName} ${n}`.toLowerCase())) n++;
+    autoName += ` ${n}`;
+  }
+  const name = typedName ?? autoName;
+  const watts = typedWatts ?? tpl.watts;
+
+  useEffect(() => { window.scrollTo(0, 0); document.querySelector(".scroll")?.scrollTo(0, 0); }, [step]);
+
+  // /settings/add-device?room=balcony = start there; ?continue=balcony_light = a device whose try was not finished
+  const opened = useRef(false);
   useEffect(() => {
-    const isWrite = tpl.caps.power === "write";
-    setControllable(isWrite);
-    setWithLevel(!!tpl.caps.level);
-    setControl(tpl.control);
-    setRules(tpl.rules);
-    setOut(tpl.out);
-    setWatts(tpl.watts);
-    setIna(tpl.caps.energy === "ina" ? INAS.find((a) => !usedInas.has(a)) ?? "none" : "none");
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tplId]);
+    if (!config || opened.current) return;
+    opened.current = true;
+    const params = new URLSearchParams(window.location.search);
+    const start = params.get("room"), id = params.get("continue");
+    if (start && config.rooms[start]) setPickedRoom(start);
+    const u = id ? unfinished().devices[id] : undefined;
+    const device = id && u ? config.rooms[u.room]?.devices?.[id] : undefined;
+    if (!id || !u || !device) return;
+    setTplId(u.tpl); setPicked(u.picked); setPickedRoom(u.room); setTypedName(device.name); setTypedWatts(device.watts);
+    setOwn({ pin: device.hw.pin, button: device.hw.button, ina: device.hw.ina });
+    setSaved({ id, room: u.room, device });
+    setStep(2);
+  }, [config]);
 
-  useEffect(() => {
-    if (!room) return;
-    if (!nameEdited) setName(`${room.name} ${tpl.label.toLowerCase()}`);
-    if (pin === null || usedPins.has(pin)) setPin(freePin());
-    if (buttonPin !== null && usedPins.has(buttonPin)) setButtonPin(null);
-    if (ina !== "none" && usedInas.has(ina)) setIna(INAS.find((a) => !usedInas.has(a)) ?? "none");
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [roomId, tplId, room?.name, usedPins, usedInas]);
-
+  // the node confirmed the new /config
   useEffect(() => {
     const w = waiting.current;
     if (w && (nodes?.[w.node]?.config_version ?? 0) >= w.version) {
       clearTimeout(w.timer);
       waiting.current = null;
-      setStatus("done");
+      setLink("ready");
     }
-  }, [nodes]);
-  useEffect(() => () => waiting.current?.timer && clearTimeout(waiting.current.timer), []);
+  }, [nodes, link, saved]);
+  useEffect(() => () => { if (waiting.current) clearTimeout(waiting.current.timer); }, []);
 
   if (!config || !room) return <div className="skeleton" />;
 
-  const monitorOnly = !controllable;
-  const effControl: DeviceControl = monitorOnly ? { app: false, button: false, rules: false, ai: false } : control;
-  const missingPin = !monitorOnly && out !== "none" && pin === null;
-  const missingSensor = monitorOnly && ina === "none";
-
-  function buildDevice(): DeviceConfig {
-    const lv = withLevel && !monitorOnly ? tpl.caps.level ?? (tpl.levelOption && { steps: tpl.levelOption.steps, labels: tpl.levelOption.labels }) : undefined;
-    const cleanRules: DeviceRules = {};
-    if (effControl.rules) {
-      if (rules.off_when_empty) cleanRules.off_when_empty = true;
-      if (rules.on_when_dark) cleanRules.on_when_dark = true;
-      if (rules.follow_temp) cleanRules.follow_temp = true;
-    }
-    if (monitorOnly && rules.alert_if_off_min) cleanRules.alert_if_off_min = rules.alert_if_off_min;
-    const hw: DeviceHw = { out: monitorOnly ? "none" : out };
-    if (!monitorOnly && pin !== null) hw.pin = pin;
-    if (!monitorOnly && effControl.button && buttonPin !== null) hw.button = buttonPin;
-    if (ina !== "none") hw.ina = ina;
-    if (monitorOnly) hw.on_above_w = Math.max(0.2, Math.round(watts * 0.15 * 10) / 10);
-    return {
-      name: name.trim(),
-      icon: tpl.icon,
-      template: tpl.id,
-      caps: {
-        power: monitorOnly ? "read" : "write",
-        ...(lv ? { level: lv } : {}),
-        ...(tpl.caps.mode && !monitorOnly ? { mode: tpl.caps.mode } : {}),
-        ...(tpl.caps.status ? { status: true } : {}),
-        energy: ina !== "none" ? "ina" : "estimate",
-      },
-      control: effControl,
-      rules: cleanRules,
-      hw,
-      watts,
-      added_at: Date.now(),
-    };
+  async function drop(s: Saved) {
+    setSaved(null);
+    setUnfinished("devices", s.id, null);
+    const c = latest.current;
+    if (c?.rooms?.[s.room]?.devices?.[s.id]) await removeDevice(c, s.room, s.id).catch(() => toast("Could not remove it. Check your connection."));
   }
 
-  async function save() {
-    if (!config || !room || !name.trim() || missingPin || missingSensor) return;
-    setStatus("saving");
-    const all = Object.values(config.rooms).flatMap((r) => Object.keys(r.devices ?? {}));
-    const id = slugId(`${roomId}_${tpl.id}`, (x) => all.includes(x));
+  /** Save it (without automation) and wait for its node. Going back and forth without a change saves nothing. */
+  async function tryIt() {
+    const c = latest.current;
+    if (!c) return;
+    setStep(3);
+    const device = buildDevice(tpl, answers, wires, name, watts);
+    if (saved && saved.room === roomId && sameDevice(saved.device, device)) return setLink("ready");
+    if (nodes && nodeUi(nodes, node) !== "online") {
+      if (saved) void drop(saved);
+      return setLink("silent");
+    }
+    setLink("waiting");
+    const taken = Object.values(c.rooms).flatMap((r) => Object.keys(r.devices ?? {})).filter((x) => x !== saved?.id);
+    const id = saved?.room === roomId ? saved.id : slugId(`${roomId}_${tpl.id}`, (x) => taken.includes(x));
+    const nextRooms = { ...c.rooms };
+    if (saved) {
+      const { [saved.id]: _old, ...rest } = nextRooms[saved.room].devices ?? {};
+      nextRooms[saved.room] = { ...nextRooms[saved.room], devices: rest };
+    }
+    nextRooms[roomId] = { ...nextRooms[roomId], devices: { ...nextRooms[roomId].devices, [id]: device } };
+    const entry = { id, room: roomId, device };
     try {
-      const version = await addDevice(config, roomId, id, buildDevice());
-      const timer = setTimeout(async () => {
+      const version = await saveConfig({ ...c, rooms: nextRooms });
+      setSaved(entry);
+      if (saved && saved.id !== id) setUnfinished("devices", saved.id, null);
+      setUnfinished("devices", id, { room: roomId, tpl: tpl.id, picked });
+      const timer = setTimeout(() => {
         waiting.current = null;
-        setStatus("form");
-        toast(`The ${node} node didn't confirm. The device was not added.`);
-        const latest = latestConfig.current;
-        if (latest?.rooms?.[roomId]?.devices?.[id]) await removeDevice(latest, roomId, id);
+        setLink("silent");
+        void drop(entry);
       }, CONFIRM_MS);
-      waiting.current = { version, node, id, timer };
+      waiting.current = { version, node, timer };
+      setLink("waiting");
     } catch {
-      setStatus("form");
+      setStep(2);
       toast("Could not save. Check your connection.");
     }
   }
 
-  const hint = monitorOnly
-    ? `put the INA226 at ${ina === "none" ? "?" : ina} in series with the ${tpl.label.toLowerCase()} on the ${node} node's I2C bus (GPIO21/22). The home reads whether it is on from the current.`
-    : out === "ir"
-      ? `connect an IR LED (with a transistor) to GPIO ${pin ?? "?"} on the ${node} node and point it at the ${tpl.label.toLowerCase()}.`
-      : `connect the ${out === "relay" ? "relay" : "MOSFET module"} signal to GPIO ${pin ?? "?"} on the ${node} node, share GND with the ESP32, and power the device from its own supply.` +
-        (ina !== "none" ? ` INA226 ${ina} goes in series with its supply.` : "");
+  function back(to: number) {
+    if (waiting.current) { // left before the node answered: take it back
+      clearTimeout(waiting.current.timer);
+      waiting.current = null;
+      if (saved) void drop(saved);
+    }
+    setStep(to);
+  }
+
+  function restart() {
+    setStep(0); setPicked({}); setTypedName(null); setOwn({}); setTypedWatts(null);
+    setSaved(null); setChoice({}); setShowMore(false);
+  }
+
+  const rows = suggestionsFor(tpl, answers, room, config.thresholds, lightNote(config, roomId, true));
+  const isOn = (r: (typeof rows)[number]) => r.possible && (choice[r.id] ?? r.on);
+
+  async function finish() {
+    const c = latest.current;
+    if (!saved || !c) return;
+    const on = new Set<string>(rows.filter(isOn).map((r) => r.id));
+    if (on.size) {
+      setBusy(true);
+      try {
+        await updateDevice(c, saved.room, saved.id, withSuggestions(saved.device, on));
+      } catch {
+        return toast("Could not save. Check your connection.");
+      } finally {
+        setBusy(false);
+      }
+    }
+    setUnfinished("devices", saved.id, null);
+    setStep(5);
+  }
+
+  const wiring = wiringFor(tpl, answers, wires);
+  const left = free.pins.length - (wires.pin !== undefined ? 1 : 0) - (wires.button !== undefined ? 1 : 0);
+
+  if (step === 5) {
+    const on = rows.filter(isOn);
+    return (
+      <section className="card">
+        <div className="ad-mid">
+          <div className="ad-big ok"><ICheck size={34} sw={2.2} /></div>
+          <h1 style={{ fontSize: 24 }}>{name} is ready</h1>
+          <p className="muted">{[room.name, ...on.map((r) => r.title.toLowerCase())].join(" · ")}</p>
+          <div className="ad-row">
+            <Link href={`/room?id=${roomId}`} className="btn btn-light">Open {room.name}</Link>
+            <button type="button" className="btn" onClick={restart}>Add another</button>
+          </div>
+        </div>
+      </section>
+    );
+  }
 
   return (
     <>
-      <ScreenHeader title="Add device" back="/settings" />
+      <StepHeader title="Add device" steps={STEPS} step={step} onBack={step ? () => back(step - 1) : undefined} />
 
-      {status === "done" ? (
-        <section className="card" style={{ display: "flex", flexDirection: "column", alignItems: "center", textAlign: "center", gap: 10, padding: "28px 18px" }}>
-          <div style={{ width: 64, height: 64, borderRadius: "50%", background: "#13261B", color: "#34C759", display: "flex", alignItems: "center", justifyContent: "center" }}>
-            <ICheck size={30} sw={2.2} />
+      {step === 0 && (
+        <section className="card">
+          <div className="h-label">What do you want to add?</div>
+          <p className="muted" style={{ fontSize: 13.5, margin: "0 0 14px" }}>Pick the closest one. The next questions depend on it.</p>
+          <div className="tpl-grid">
+            {TEMPLATES.filter((t) => showMore || !t.more).map((t) => (
+              <button key={t.id} type="button" className="tpl" disabled={!!t.soon}
+                onClick={() => {
+                  if (t.id !== tplId) { setPicked({}); setTypedName(null); setOwn({}); setTypedWatts(null); setChoice({}); }
+                  setTplId(t.id);
+                  setStep(1);
+                }}>
+                <span className={`t-ic ic-${t.icon}`}><DeviceIcon type={t.icon} size={18} /></span>
+                {t.label}
+                {t.soon && <span className="muted" style={{ fontSize: 12, fontWeight: 500 }}>Not yet</span>}
+              </button>
+            ))}
           </div>
-          <div style={{ fontSize: 20, fontWeight: 700 }}>{name} is connected</div>
-          <div className="muted" style={{ fontSize: 14 }}>
-            The {node} node confirmed it.{" "}
-            {effControl.ai ? "The AI will start predicting it after about 3 weeks of use." : monitorOnly ? "Its state and energy now appear in the app." : ""}
-          </div>
-          <div style={{ display: "flex", gap: 8, marginTop: 6, flexWrap: "wrap", justifyContent: "center" }}>
-            <Link href={`/room?id=${roomId}`} className="btn btn-light">Open {room.name}</Link>
-            <button type="button" className="btn" onClick={() => { setStatus("form"); setNameEdited(false); setPin(null); }}>Add another</button>
-          </div>
+          {!showMore && <button type="button" className="btn link-btn" style={{ marginTop: 8 }} onClick={() => setShowMore(true)}>More devices</button>}
+          {TEMPLATES.filter((t) => t.soon).map((t) => (
+            <p key={t.id} className="muted" style={{ fontSize: 12.5, margin: "8px 0 0" }}>{t.label}: {t.soon}</p>
+          ))}
         </section>
-      ) : (
-        <section className="card" style={{ display: "flex", flexDirection: "column", gap: 20 }}>
-          <div>
-            <div className="h-label">1 · What is it?</div>
-            <div className="tpl-grid">
-              {TEMPLATES.map((t) => (
-                <button key={t.id} type="button" className={tplId === t.id ? "tpl on" : "tpl"} onClick={() => { setTplId(t.id); setNameEdited(false); }}>
-                  <span className={`t-ic ic-${t.icon}`}><DeviceIcon type={t.icon} size={18} /></span>
-                  {t.label}
-                </button>
-              ))}
-            </div>
-            <div className="muted" style={{ fontSize: 12.5, marginTop: 8 }}>{tpl.hint}</div>
-          </div>
+      )}
 
-          <label className="field">
-            2 · Name
-            <input type="text" value={name} aria-label="Device name" onChange={(e) => { setName(e.target.value); setNameEdited(true); }} />
-          </label>
-
-          <div>
-            <div className="h-label">3 · Which room?</div>
-            <div className="scenes" role="group" aria-label="Room" style={{ flexWrap: "wrap" }}>
-              {rooms.map(([id, r]) => (
-                <button key={id} type="button" className={roomId === id ? "scene on" : "scene"} aria-pressed={roomId === id} onClick={() => setRoomId(id)}>{r.name}</button>
-              ))}
+      {step === 1 && (
+        <>
+          <section className="card">
+            <div className="ad-q">
+              <b>Where is it?</b>
+              <div className="ad-opts">
+                {rooms.map(([id, r]) => (
+                  <button key={id} type="button" className={roomId === id ? "ad-opt on" : "ad-opt"} aria-pressed={roomId === id} onClick={() => setPickedRoom(id)}>{r.name}</button>
+                ))}
+              </div>
+              {problem
+                ? <div className="ad-note warn" role="alert">{problem}</div>
+                : <small style={{ margin: 0 }}>{left === 0 ? "This takes the last free pin of this node." : `${left} free pin${left === 1 ? "" : "s"} left on this node after this one.`}</small>}
             </div>
-            <div className="muted" style={{ fontSize: 13, marginTop: 8 }}>Wired to the <b style={{ color: "#F2F3F5" }}>{node}</b> node</div>
-          </div>
-
-          <div>
-            <div className="h-label">4 · What should the home do with it?</div>
-            <div className="seg" role="group" aria-label="Control or monitor">
-              <button type="button" className={controllable ? "on" : ""} onClick={() => setControllable(true)}>Control it</button>
-              <button type="button" className={!controllable ? "on" : ""} onClick={() => setControllable(false)}>Monitor only</button>
+            <div className="ad-q">
+              <label className="field">
+                Name
+                <input type="text" maxLength={30} value={name} placeholder="For example: Desk buzzer" onChange={(e) => setTypedName(e.target.value)} />
+              </label>
             </div>
-            <div style={{ marginTop: 8 }}>
-              {controllable && (tpl.levelOption || tpl.caps.level) && (
-                <Row title={tpl.levelOption?.label ?? "Level"} sub={(tpl.caps.level?.labels ?? tpl.levelOption?.labels ?? []).join(" / ")}>
-                  <Switch on={withLevel} onChange={setWithLevel} label="Level control" />
-                </Row>
-              )}
-              {controllable && tpl.caps.mode && (
-                <Row title="Modes" sub={tpl.caps.mode.options.join(" / ")}><span className="muted" style={{ fontSize: 13 }}>Included</span></Row>
-              )}
-              {!controllable && (
-                <Row title="Alert if it stops" sub="For things that should always run, like a fridge">
-                  <Switch on={!!rules.alert_if_off_min} onChange={(v) => setRules({ ...rules, alert_if_off_min: v ? 10 : undefined })} label="Alert if it stops" />
-                </Row>
-              )}
-            </div>
-          </div>
-
-          {controllable && (
-            <div>
-              <div className="h-label">5 · Who can change it?</div>
-              <Row title="The app"><Switch on={control.app} onChange={(v) => setControl({ ...control, app: v })} label="App" /></Row>
-              <Row title="A wall button" sub="A physical button on the node — works without internet">
-                <Switch on={control.button} onChange={(v) => { setControl({ ...control, button: v }); if (v && buttonPin === null) setButtonPin(freePin(pin)); }} label="Wall switch" />
-              </Row>
-              <Row title="Automation rules"><Switch on={control.rules} onChange={(v) => setControl({ ...control, rules: v })} label="Rules" /></Row>
-              <Row title="The AI" sub="Learns your routine and only ever switches it ON">
-                <Switch on={control.ai} onChange={(v) => setControl({ ...control, ai: v })} label="AI" />
-              </Row>
-              {control.rules && (
-                <div style={{ marginTop: 10, padding: "4px 14px", borderRadius: 14, background: "#1C1F24" }}>
-                  <Row title="Turn off when the room is empty" sub={`After ${config.thresholds.empty_room_off_min} min`}>
-                    <Switch on={!!rules.off_when_empty} onChange={(v) => setRules({ ...rules, off_when_empty: v })} label="Off when empty" />
-                  </Row>
-                  <Row title="Turn on when dark and someone is there" sub={`Below ${config.thresholds.light_on_lux} lx`}>
-                    <Switch on={!!rules.on_when_dark} onChange={(v) => setRules({ ...rules, on_when_dark: v })} label="On when dark" />
-                  </Row>
-                  <Row title="Follow the room temperature" sub={`On above ${config.thresholds.fan_on_temp}°C, off below ${config.thresholds.fan_off_temp}°C`}>
-                    <Switch on={!!rules.follow_temp} onChange={(v) => setRules({ ...rules, follow_temp: v })} label="Follow temperature" />
-                  </Row>
-                </div>
-              )}
-            </div>
-          )}
-
-          <div>
-            <div className="h-label">{controllable ? "6" : "5"} · Wiring</div>
-            {controllable && (
-              <>
-                <div className="scenes" role="group" aria-label="Output type" style={{ flexWrap: "wrap", marginBottom: 10 }}>
-                  {(["relay", "pwm", "ir"] as Out[]).map((o) => (
-                    <button key={o} type="button" className={out === o ? "scene on" : "scene"} onClick={() => setOut(o)}>{OUT_LABEL[o]}</button>
+            {questions.map((q) => (
+              <div key={q.id} className="ad-q" role="group" aria-label={q.q}>
+                <b>{q.q}</b>
+                {q.sub && <small>{q.sub}</small>}
+                <div className="ad-opts">
+                  {q.options.map(([v, label, sub]) => (
+                    <button key={v} type="button" className={answers[q.id] === v ? "ad-opt on" : "ad-opt"} aria-pressed={answers[q.id] === v}
+                      onClick={() => setPicked({ ...picked, [q.id]: v })}>{label}<small>{sub}</small></button>
                   ))}
                 </div>
-                <div className="muted" style={{ fontSize: 12.5, margin: "4px 0 8px" }}>Output pin</div>
-                <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-                  {PINS.map((p) => {
-                    const used = usedPins.has(p) || p === buttonPin;
-                    return (
-                      <button key={p} type="button" className={pin === p ? "scene on" : "scene"} disabled={used && pin !== p} onClick={() => setPin(p)}
-                        style={{ minWidth: 64, justifyContent: "center", opacity: used && pin !== p ? 0.35 : 1 }}>GPIO {p}</button>
-                    );
-                  })}
-                </div>
-                {control.button && (
-                  <>
-                    <div className="muted" style={{ fontSize: 12.5, margin: "12px 0 8px" }}>Wall switch pin</div>
-                    <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-                      {PINS.map((p) => {
-                        const used = usedPins.has(p) || p === pin;
-                        return (
-                          <button key={p} type="button" className={buttonPin === p ? "scene on" : "scene"} disabled={used && buttonPin !== p} onClick={() => setButtonPin(p)}
-                            style={{ minWidth: 64, justifyContent: "center", opacity: used && buttonPin !== p ? 0.35 : 1 }}>GPIO {p}</button>
-                        );
-                      })}
-                    </div>
-                  </>
-                )}
-              </>
+              </div>
+            ))}
+            {kind === "monitor" && (
+              <div className="ad-q">
+                <div className="ad-note"><b>View only.</b> The home reads whether it is on from the power it uses, so it needs one INA226 sensor. You can&apos;t switch it from the app.</div>
+              </div>
             )}
-            <div className="muted" style={{ fontSize: 12.5, margin: "12px 0 8px" }}>
-              Power sensor (INA226){monitorOnly ? " — required to know if it is on" : " — optional, otherwise estimated"}
-            </div>
-            <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-              {(monitorOnly ? INAS : ["none", ...INAS]).map((a) => {
-                const used = usedInas.has(a);
-                return (
-                  <button key={a} type="button" className={ina === a ? "scene on" : "scene"} disabled={used} onClick={() => setIna(a)}
-                    style={{ opacity: used ? 0.35 : 1 }}>{a === "none" ? "None" : a}</button>
-                );
-              })}
-            </div>
-            <Row title="Rated power" sub="Used for estimates and for the AI's energy features">
-              <input className="num-input num" type="number" min={0} step={0.1} value={watts} onChange={(e) => setWatts(Number(e.target.value) || 0)} aria-label="Rated power in watts" />
-            </Row>
-          </div>
+          </section>
+          <button type="button" className="btn btn-light btn-block" disabled={!!problem || !name.trim()} onClick={() => setStep(2)}>Show me how to connect it</button>
+        </>
+      )}
 
-          <div style={{ borderRadius: 14, background: "#1C1F24", padding: "12px 14px", fontSize: 13.5, color: "#C5CAD1" }}>
-            <b style={{ color: "#F2F3F5" }}>Before saving:</b> {hint}
-          </div>
-
-          <button type="button" className="btn btn-light btn-block" disabled={status === "saving" || !name.trim() || missingPin || missingSensor} onClick={save}>
-            {status === "saving" && <span className="spin" />}
-            {status === "saving" ? `Sending to the ${node} node…` : missingSensor ? "Choose a power sensor" : missingPin ? "Choose a pin" : "Save and connect"}
+      {step === 2 && (
+        <>
+          <section className="card">
+            <div className="h-label">Connect {name}</div>
+            <p className="muted" style={{ fontSize: 13.5, margin: "0 0 14px" }}>
+              Unplug the 5V supply first. The first drawing is the board, the second shows each part. Its left side is the <b style={{ color: "#F2F3F5" }}>{node}</b> node and the power rails.
+            </p>
+            <WireGuide key={JSON.stringify(wiring.steps)} wiring={wiring} config={config} node={node} />
+          </section>
+          {wires.ina && INA_PADS[wires.ina] && (
+            <div className="ad-note"><b>On the power sensor:</b> {INA_PADS[wires.ina]}. That gives it its own address ({wires.ina}).</div>
+          )}
+          <div className="ad-note warn"><b>Only 5V devices.</b> Anything on 220V needs parts made for it and an electrician.</div>
+          <details className="card ad-more">
+            <summary>Advanced</summary>
+            <p className="muted" style={{ fontSize: 13, margin: "6px 0 12px" }}>Chosen for you. Change them only if you wired it differently.</p>
+            <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+              {wires.pin !== undefined && (
+                <label className="field">Signal pin
+                  <select value={wires.pin} onChange={(e) => setOwn({ ...own, button: wires.button, pin: Number(e.target.value) })}>
+                    {free.pins.filter((p) => p !== wires.button).map((p) => <option key={p} value={p}>GPIO {p}</option>)}
+                  </select>
+                </label>
+              )}
+              {wires.button !== undefined && (
+                <label className="field">Wall switch pin
+                  <select value={wires.button} onChange={(e) => setOwn({ ...own, pin: wires.pin, button: Number(e.target.value) })}>
+                    {free.pins.filter((p) => p !== wires.pin).map((p) => <option key={p} value={p}>GPIO {p}</option>)}
+                  </select>
+                </label>
+              )}
+              {wires.ina && (
+                <label className="field">Power sensor address
+                  <select value={wires.ina} onChange={(e) => setOwn({ ...own, ina: e.target.value })}>
+                    {free.inas.map((a) => <option key={a} value={a}>{a}</option>)}
+                  </select>
+                </label>
+              )}
+              <label className="field">Rated power in watts
+                <input type="number" min={0} step={0.01} value={watts} onChange={(e) => setTypedWatts(Math.max(0, Number(e.target.value) || 0))} />
+              </label>
+            </div>
+          </details>
+          <button type="button" className="btn btn-light btn-block" disabled={!!problem} onClick={tryIt}>
+            I connected everything, try it
           </button>
+        </>
+      )}
+
+      {step === 3 && (
+        <section className="card">
+          {link === "ready" && saved ? (
+            <TryDevice key={saved.id} id={saved.id} device={saved.device} checks={checksFor(kind, wires)} switchChecks={switchChecks(wires)}
+              onWorks={() => setStep(4)} onWiring={() => setStep(2)} onRemove={() => { void drop(saved); restart(); }} />
+          ) : link === "silent" ? (
+            <div className="ad-mid" aria-live="polite">
+              <h2>The {node} node didn&apos;t answer</h2>
+              <p className="muted">The device was not added, and your answers are still here. Check that the board has power and shows Online in Settings, then try again.</p>
+              <div className="ad-row">
+                <button type="button" className="btn btn-light" onClick={tryIt}>Try again</button>
+                <button type="button" className="btn" onClick={() => back(2)}>Back to the wiring</button>
+              </div>
+            </div>
+          ) : (
+            <div className="ad-mid" aria-live="polite">
+              <div className="ad-big"><span className="spin" style={{ width: 28, height: 28, margin: 0 }} /></div>
+              <h2>Telling the {node} node…</h2>
+              <p className="muted">This can take up to a minute.</p>
+            </div>
+          )}
         </section>
+      )}
+
+      {step === 4 && saved && (
+        <>
+          <section className="card">
+            <div style={{ display: "flex", gap: 12, alignItems: "center", marginBottom: 14 }}>
+              <div className="ad-big ok" style={{ width: 44, height: 44, flex: "none" }}><ICheck size={22} /></div>
+              <div>
+                <div style={{ fontSize: 18, fontWeight: 700 }}>{name} works</div>
+                <div className="muted" style={{ fontSize: 13.5 }}>{rows.length ? "This is what the home can do with it. Turn off what you don't want." : "It is ready to use."}</div>
+              </div>
+            </div>
+            {rows.map((r) => (
+              <div key={r.id} className="sw-row">
+                <div className="txt">{r.title}<small>{r.sub}</small></div>
+                <button type="button" className={isOn(r) ? "sw on" : "sw"} aria-pressed={isOn(r)} aria-label={r.title} disabled={!r.possible}
+                  onClick={() => setChoice({ ...choice, [r.id]: !isOn(r) })}><span className="k" /></button>
+              </div>
+            ))}
+            {(tpl.note || answers.auto === "no") && (
+              <div className="ad-note" style={{ marginTop: rows.length ? 12 : 0 }}>{tpl.note ?? "It never starts by itself. Only you can start it."}</div>
+            )}
+          </section>
+          <button type="button" className="btn btn-light btn-block" disabled={busy} onClick={finish}>{busy && <span className="spin" />}Finish</button>
+        </>
       )}
     </>
   );

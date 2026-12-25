@@ -6,8 +6,8 @@ import { DeviceTile } from "@/components/DeviceTile";
 import { occupancy } from "@/components/RoomBlock";
 import { ScreenHeader } from "@/components/ScreenHeader";
 import { useConfig, useHomeState, useNodes, useSummaries } from "@/lib/home";
-import { dayKey, timeAgo } from "@/lib/format";
-import { C, deviceLabel, hasClimate, minutesText } from "@/lib/view";
+import { dayKey } from "@/lib/format";
+import { C, deviceLabel, hasClimate, lightNote, luxIsEstimate, nodeUi, presenceText } from "@/lib/view";
 import type { Summary } from "@/lib/contract";
 
 // Static export can't pre-render /room/[id] for rooms added later, so the room id is a query param: /room?id=living
@@ -60,21 +60,18 @@ function Room() {
   if (!config) return <div className="skeleton" />;
   if (!room) return <ScreenHeader title="Room not found" />;
 
-  const node = nodes?.[room.node];
-  const offline = node?.online === false;
+  const conn = nodeUi(nodes, room.node);
+  const offline = conn !== "online";
   const rs = state?.rooms?.[id];
   const occ = occupancy(rs, offline);
-  const mmwave = (room.hardware ?? []).includes("C1001 mmWave");
-  const since = rs?.occ_since ? minutesText(Date.now() - rs.occ_since) : null;
-  const occSource = offline
-    ? `The room node stopped reporting ${timeAgo(node?.last_seen)}.`
-    : mmwave
-      ? rs?.occ
-        ? "Detected by mmWave (C1001) · works even when you sit still"
-        : `No movement or breathing detected${since ? ` for ${since}` : ""}`
-      : rs?.occ
-        ? "Detected by motion sensor (PIR)"
-        : `No motion${since ? ` for ${since}` : ""} (PIR)`;
+  const occSource = conn === "never" ? "The room node has not connected yet." : offline ? "The room node stopped reporting." : presenceText(room, rs, config);
+  const has = (k: string) => (room.sensors ?? []).includes(k);
+  const metrics = [
+    has("temp") && { label: "Temperature", v: rs?.temp !== undefined ? `${rs.temp.toFixed(1)}°` : "—" },
+    has("hum") && { label: "Humidity", v: rs?.hum !== undefined ? `${Math.round(rs.hum)}%` : "—" },
+    has("lux") && { label: luxIsEstimate(room) ? "Light (estimate)" : "Light level", v: rs?.lux !== undefined ? `${Math.round(rs.lux)} lx` : "—" },
+  ].filter((m) => !!m);
+  const light = lightNote(config, id);
   const devices = Object.entries(room.devices ?? {}).filter(([, c]) => !c.caps?.lock);
   const ticks = [24, 18, 12, 6].map((h) => new Date(Date.now() - h * 3_600_000).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }));
 
@@ -90,11 +87,11 @@ function Room() {
         </div>
       </div>
 
-      {hasClimate(room) && (
+      {metrics.length > 0 && (
         <div className="big-metrics">
-          <div className="bm"><div className="bm-v num">{rs?.temp !== undefined ? `${rs.temp.toFixed(1)}°` : "—"}</div><div className="bm-l">Temperature</div></div>
-          <div className="bm"><div className="bm-v num">{rs?.hum !== undefined ? `${Math.round(rs.hum)}%` : "—"}</div><div className="bm-l">Humidity</div></div>
-          <div className="bm"><div className="bm-v num">{rs?.lux !== undefined ? `${Math.round(rs.lux)} lx` : "—"}</div><div className="bm-l">Light level</div></div>
+          {metrics.map((m) => (
+            <div key={m.label} className="bm"><div className="bm-v num">{m.v}</div><div className="bm-l">{m.label}</div></div>
+          ))}
         </div>
       )}
 
@@ -128,9 +125,10 @@ function Room() {
         <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
           {(room.hardware ?? []).map((s) => <span key={s} className="chip">{s}</span>)}
         </div>
+        {light && <div className="muted" style={{ fontSize: 13, marginTop: 12 }}>{light}</div>}
         <div className="muted" style={{ fontSize: 13, marginTop: 12, display: "flex", alignItems: "center", gap: 8 }}>
           <span className="dot" style={{ background: offline ? C.warn : C.good }} />
-          {offline ? `Node "${room.node}" · offline` : `Node "${room.node}" · online · updated ${timeAgo(node?.last_seen)}`}
+          {`Node "${room.node}" · ${conn === "never" ? "not connected yet" : conn}`}
         </div>
       </section>
     </>
