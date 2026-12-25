@@ -12,6 +12,7 @@ Run (with the Firebase emulators already running):
     python pi/sim_house.py --fault bedroom_fan        # the fan draws 2x its usual power (AI fault detection)
     python pi/sim_house.py --fault living_light:dead  # kinds: high (default) | dead | standby
     python pi/sim_house.py --no-ai         # run without the AI
+    python pi/sim_house.py --door-demo     # card reader + camera at the door; buttons on http://127.0.0.1:8090
 
 Digital twin (open http://localhost:8765 while it runs — the house from above, the person, the AI's mind):
     python pi/sim_house.py --twin-only --speed 60    # no Firebase at all: any speed, scenarios, no quota
@@ -334,6 +335,7 @@ class House:
         self.recent = deque(maxlen=80)   # latest events for the twin page
         self.changes = deque(maxlen=4000)  # (ts, kind, id, value) today: device on/off + person room, for the timeline
         self.commands = queue.Queue()    # from the twin page
+        self.door_demo, self.bad_cards = None, 0     # --door-demo (pi/door_demo.py); unknown cards in a row
         self.wake = threading.Event()    # set by the twin page: handle its command now, not at the next tick
         self.resume_after_train = True
         self.twin_seq = 0
@@ -359,10 +361,10 @@ class House:
                                     "device": fields.get("device")})
             return log(kind, group, title, source, src_label, result, **fields)
 
-        def push_alert(level, title, where, go, lines=None):
+        def push_alert(level, title, where, go, lines=None, **kw):
             self.recent.appendleft({"at": now_ms(), "kind": "alert", "group": "alert", "title": title, "src": level,
                                     "result": "ok", "short": where})
-            return alert(level, title, where, go, lines)
+            return alert(level, title, where, go, lines, **kw)
 
         self.w.log_event, self.w.push_alert = log_event, push_alert
 
@@ -395,6 +397,7 @@ class House:
         else:
             self.security.load_config(config)
         th = self.th
+        self.has_cards = any("RC522" in h for h in (config["rooms"].get(self.dev_room.get(self.lock_id)) or {}).get("hardware") or [])
         self.guard.configure({"lockout_attempts": th.get("door_lockout_attempts", 5),
                               "lockout_s": th.get("door_lockout_s", 60), "lockout_max_s": th.get("door_lockout_max_s", 900)})
         old_rooms = getattr(self, "rooms", {})
@@ -597,6 +600,9 @@ class House:
             return
         if method == "web":
             self.guard.opened_remotely()
+            self.bad_cards = 0
+        elif method == "rfid":                                # a known card always opens: no lockout
+            self.bad_cards = 0
         else:
             opens, events = self.guard.attempt(method, True, finger)
             if not opens:                                     # the right PIN during a lockout
@@ -608,13 +614,23 @@ class House:
         self.set_device(self.lock_id, 1, source=method, group="door", kind="door",
                         change="Locked → Unlocked → Locked (5 s)", latency_ms=latency or random.randint(150, 700),
                         tags=["door"] + (["manual"] if method == "web" else []), **words)
-        if method in ("fingerprint", "keypad", "web"):
+        if method in ("fingerprint", "keypad", "web", "rfid"):
             self.door_entry_at = CLOCK.now()
             if self.ai and self.ai.recorder:
                 self.ai_safe(self.ai.recorder.event, "door/entry")
         elif method == "exit_button":
             self.door_exit_at = CLOCK.now()
         self.lock_at = CLOCK.now() + 5
+
+    def card(self, known):
+        """A card at the reader, as the door node will report it (home/door/event, type rfid)."""
+        if not self.lock_id or "door" in self.offline:
+            return
+        if known:
+            self.open_door("rfid", self.security.card_name(1))
+        else:
+            self.bad_cards += 1
+            self.security.on_door_event({"type": "rfid", "ok": False, "n": self.bad_cards})
 
     def fingerprints(self):
         """{finger id: name}. Firebase turns objects with keys "1","2",... into arrays, so accept both."""
@@ -796,6 +812,10 @@ class House:
         con = ai_store.connect(ROOT / "ai" / "data" / f"{name}.db")
         self.renew_simulated_history(con, ai_store, name)
         last = con.execute("SELECT MAX(ts) FROM readings").fetchone()[0]
+        if cloud and last and last > CLOCK.now():          # the real app shows the real time: never run ahead of it
+            con.execute("DELETE FROM readings WHERE ts > ?", (CLOCK.now(),))
+            con.commit()
+            last = None
         if last and last > CLOCK.now():
             # the twin ran ahead of real time last session: continue from there so the history stays in order
             CLOCK.forward(last - CLOCK.now() + 60)
@@ -975,7 +995,10 @@ class House:
         if self.lock_id and "door" not in self.offline:
             fingers = self.fingerprints()
             finger = next(iter(fingers))
-            self.open_door("fingerprint", fingers[finger], finger=finger)
+            if self.has_cards:
+                self.card(True)
+            else:
+                self.open_door("fingerprint", fingers[finger], finger=finger)
         else:
             self.door_entry_at = CLOCK.now()
         self.entrance_motion()
@@ -1108,6 +1131,9 @@ class House:
 
     def twin_command(self, c):
         a = c.get("action")
+        if self.args.cloud and (a in ("jump", "scenario") or (a == "speed" and float(c["value"]) > 1)):
+            print(f"! {a} is off with the real Firebase: it would write times that have not come yet. Use --twin-only.")
+            return
         if a == "speed":
             CLOCK.set_speed(float(c["value"]))
         elif a == "pause":
@@ -1251,11 +1277,15 @@ class House:
         summary_real_s = 5.0 if self.args.cloud else 0.5
         if not headless:
             self.handle_twin_commands()
+        if self.args.cloud and not CLOCK.paused and CLOCK.speed == 1 and r - CLOCK.now() > 2:
+            CLOCK.forward(r - CLOCK.now())            # after a pause (or AI training): the real app shows the real time
         t = CLOCK.now()
         dt, ls["last_tick"] = max(0.0, t - ls["last_tick"]), t
         if not headless and r - real.get("cmd", 0) >= self.poll_s:
             real["cmd"] = r
             self.handle_commands()
+        if self.door_demo:
+            self.door_demo.tick()
         if not headless and r - real.get("cfg", 0) >= self.config_poll_s:
             real["cfg"] = r
             cfg = self.w.get_config()
@@ -1306,6 +1336,9 @@ def main():
     ap.add_argument("--offline", action="append", metavar="NODE", help="simulate a node offline (door/living/bedroom)")
     ap.add_argument("--fail-rate", type=float, default=0.0, help="fraction of commands that fail (0..1)")
     ap.add_argument("--lockout", action="store_true", help="5 wrong PINs at the door right away")
+    ap.add_argument("--door-demo", action="store_true",
+                    help="the door has a card reader and a camera (drawn pictures); buttons on http://127.0.0.1:8090")
+    ap.add_argument("--lan-ip", metavar="IP", help="with --door-demo: this PC's address on the home Wi-Fi, if the guess is wrong")
     ap.add_argument("--reset", action="store_true", help="wipe the database and re-seed")
     ap.add_argument("--cloud", metavar="KEY_JSON",
                     help="write to the REAL Firebase project using this service-account key (instead of the emulator)")
@@ -1340,6 +1373,11 @@ def main():
         from cloud_db import cloud_db
         w = Writer(cloud_db(args.cloud))
         print(f"REAL Firebase · project {w.db.project_id} · {w.db.base}")
+        age_s = (now_ms() - int(w.db.get("home_state/updated_at") or 0)) / 1000
+        if age_s < 600 and not args.reset:
+            print(f"! something wrote to this database {age_s:.0f} s ago: the real Pi, or this simulator a moment ago.")
+            if input("Two hubs at once spoil each other's data. Is the real Pi off? Type YES to continue: ") != "YES":
+                sys.exit("cancelled")
         if args.reset:
             if input("This wipes the REAL database. Type YES to continue: ") != "YES":
                 sys.exit("cancelled")
@@ -1366,7 +1404,14 @@ def main():
         if uid:
             print(f"owner login: {OWNER_EMAIL} / {OWNER_PASSWORD}")
     backfill_energy(w, config)
+    demo = None
+    if args.door_demo:
+        from door_demo import DoorDemo
+        demo = DoorDemo(w, args.lan_ip)
+        config = demo.install(config)
     house = House(w, config, args)
+    if demo:
+        demo.attach(house)
     house.update_sensors()
     ai_parts = load_ai(args)
     if ai_parts:
@@ -1389,6 +1434,9 @@ def main():
         house.run()
     except KeyboardInterrupt:
         print("\nstopped")
+    finally:
+        if demo:
+            demo.uninstall()
 
 
 if __name__ == "__main__":

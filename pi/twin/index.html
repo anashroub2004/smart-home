@@ -256,7 +256,8 @@ function header() {
   st.style.color = S.ai_busy ? "var(--warn)" : ai ? (ai.status === "ready" ? "var(--good)" : "var(--warn)") : "var(--muted)";
   morph("speeds", $("speeds"),
     `<button class="${S.paused ? "on" : ""}" ${cmd({action: S.paused ? "resume" : "pause"})}>${S.paused ? "Play" : "Pause"}</button>` +
-    SPEEDS.map((v) => `<button class="${!S.paused && Math.round(S.speed) === v ? "on" : ""}" ${cmd({action: "speed", value: v})}>${v}×</button>`).join(""));
+    (S.mode === "cloud" ? [1] : SPEEDS).map((v) => `<button class="${!S.paused && Math.round(S.speed) === v ? "on" : ""}" ${cmd({action: "speed", value: v})}>${v}×</button>`).join(""));
+  $("jumps").parentElement.style.display = S.mode === "cloud" ? "none" : "";   // real Firebase: only the real time
   morph("jumps", $("jumps"), JUMPS.map((t) => `<button ${cmd({action: "jump", time: t})}>${t}</button>`).join(""));
   const show = S.person.manual ? "flex" : "none";
   if ($("manualBanner").style.display !== show) $("manualBanner").style.display = show;

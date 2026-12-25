@@ -21,6 +21,8 @@ import type {
   AccessEntry,
   AiDecision,
   AiInsights,
+  CameraLive,
+  DoorPhoto,
   Alert,
   Command,
   DeviceConfig,
@@ -58,6 +60,8 @@ export const PATHS = {
   alerts: "alerts",
   alertAck: (id: string) => `alerts/${id}/ack`,
   prefs: "prefs",
+  doorPhoto: (id: string) => `door_photos/${id}`,
+  cameraLive: (uid: string) => `camera_live/${uid}`,
 } as const;
 
 // ---------------------------------------------------------------- generic subscription
@@ -122,6 +126,9 @@ export const useAiPause = (device: string) => useValue<number>(PATHS.aiPause(dev
 export const useEvents = (limit = 100) => useLatest<HomeEvent>(PATHS.events, limit);
 export const useAccessLog = (limit = 30) => useLatest<AccessEntry>(PATHS.accessLog, limit);
 export const useAlerts = (limit = 30) => useLatest<Alert>(PATHS.alerts, limit);
+
+export const useDoorPhoto = (id: string) => useValue<DoorPhoto>(PATHS.doorPhoto(id));
+export const useCameraLive = () => useValue<CameraLive>(PATHS.cameraLive(uid()));
 
 export function useSuggestions() {
   const live = useValue<Record<string, Suggestion>>(PATHS.suggestions);
@@ -189,6 +196,11 @@ export async function setAiPause(device: string, minutes: number | null) {
   await set(ref(fbDb(), PATHS.aiPause(device)), minutes ? Date.now() + minutes * 60_000 : null);
 }
 
+/** The hub answers in `reply` with the same `ask`. */
+export async function askForCamera(ask: string) {
+  await update(ref(fbDb(), PATHS.cameraLive(uid())), { ask, asked_at: serverTimestamp() });
+}
+
 export async function ackAlert(id: string) {
   await set(ref(fbDb(), PATHS.alertAck(id)), true);
 }
@@ -238,6 +250,13 @@ function withoutDevices(scenes: HomeConfig["scenes"], gone: string[]): HomeConfi
 
 const withScenes = (config: HomeConfig, gone: string[]) => (config.scenes ? { scenes: withoutDevices(config.scenes, gone) } : {});
 
+/** The board that goes with a room: this is its last room, and it doesn't carry the main meter. */
+export function boardGoesWith(config: HomeConfig, id: string): string | null {
+  const node = config.rooms[id]?.node;
+  if (!node || !config.nodes[node] || config.nodes[node].i2c?.includes("0x44")) return null;
+  return Object.entries(config.rooms).some(([rid, r]) => rid !== id && r.node === node) ? null : node;
+}
+
 export async function removeRoom(config: HomeConfig, id: string) {
   const rooms: HomeConfig["rooms"] = {};
   for (const [rid, r] of Object.entries(config.rooms)) {
@@ -245,7 +264,9 @@ export async function removeRoom(config: HomeConfig, id: string) {
     const { confirm_with, ...rest } = r;
     rooms[rid] = confirm_with && confirm_with !== id ? r : rest; // no other room may wait for this one's radar
   }
-  return saveConfig({ ...config, ...withScenes(config, Object.keys(config.rooms[id]?.devices ?? {})), rooms });
+  const board = boardGoesWith(config, id);
+  const nodes = Object.fromEntries(Object.entries(config.nodes).filter(([n]) => n !== board));
+  return saveConfig({ ...config, ...withScenes(config, Object.keys(config.rooms[id]?.devices ?? {})), nodes, rooms });
 }
 
 export async function setBoard(config: HomeConfig, id: string, board: BoardType) {
@@ -315,7 +336,11 @@ export function useDeviceCommand(device: string, onFail?: (why: CmdUi, error?: s
         }
       }, TIMEOUT_MS);
       try {
-        await sendCommand(device, v, opts);
+        await sendCommand(device, v, opts).catch(async () => {
+          // right after a password check the database may still hold the old sign-in for a moment
+          await new Promise((r) => setTimeout(r, 1000));
+          await sendCommand(device, v, opts);
+        });
       } catch {
         waiting.current = false;
         setUi("failed");

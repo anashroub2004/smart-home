@@ -5,6 +5,7 @@
 // Open it from anywhere with `useDeviceSheet().open(deviceId)`.
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   removeDevice,
@@ -59,7 +60,7 @@ function DeviceSheet({ id, onClose }: { id: string; onClose: () => void }) {
   const { list: events } = useEvents(300);
   const dev = findDevice(config, id);
   const cmd = useDeviceCommand(id, () => toast(`${dev?.label ?? "The device"} didn't respond. Nothing changed.`));
-  const [confirming, setConfirming] = useState(false);
+  const router = useRouter();
   const [removing, setRemoving] = useState(false);
 
   const today = new Date();
@@ -143,11 +144,7 @@ function DeviceSheet({ id, onClose }: { id: string; onClose: () => void }) {
             : "Off";
 
     const powerAction = () => {
-      if (lock) {
-        if (cfg.control.confirm && !confirming) return setConfirming(true);
-        setConfirming(false);
-        return cmd.send(1);
-      }
+      if (lock) return router.push("/security"); // it asks for the password there
       cmd.send(st?.v ? 0 : 1, !st?.v && cfg.caps.level ? { level: st?.level ?? defaultLevel(cfg) } : {});
     };
 
@@ -175,18 +172,15 @@ function DeviceSheet({ id, onClose }: { id: string; onClose: () => void }) {
             <button
               type="button"
               className={st?.v && !lock ? "btn btn-block" : "btn btn-light btn-block"}
-              disabled={offline || pending || (lock && st?.v === 1)}
+              disabled={!lock && (offline || pending)}
               onClick={powerAction}
             >
               {pending
                 ? "Updating…"
                 : lock
-                  ? st?.v ? "Unlocked — locks again by itself" : confirming ? `Tap again to unlock for ${cfg.caps.lock!.open_s} s` : `Unlock for ${cfg.caps.lock!.open_s} seconds`
+                  ? "Open Security to unlock"
                   : st?.v ? "Turn off" : "Turn on"}
             </button>
-            {confirming && (
-              <button type="button" className="btn btn-block" onClick={() => setConfirming(false)}>Cancel</button>
-            )}
           </>
         )}
         {monitor && (

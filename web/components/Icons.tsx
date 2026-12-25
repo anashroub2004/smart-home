@@ -158,6 +158,12 @@ export const IPin = ({ size = 18 }: P) => (
     <circle cx="12" cy="18" r="1.6" />
   </svg>
 );
+export const ICard = (p: P) => (
+  <Svg {...p}>
+    <rect x="2" y="5" width="20" height="14" rx="2.5" />
+    <path d="M6 15h4M14 10.5a3 3 0 0 1 0 4M16.8 9a5.5 5.5 0 0 1 0 7" />
+  </Svg>
+);
 export const IPhone = (p: P) => (
   <Svg {...p}>
     <rect x="7" y="2" width="10" height="20" rx="2" />

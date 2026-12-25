@@ -13,7 +13,7 @@ import { ScreenHeader } from "@/components/ScreenHeader";
 import { StepHeader } from "@/components/StepHeader";
 import { useToast } from "@/components/Toast";
 import type { BoardType, HomeConfig } from "@/lib/contract";
-import { addRoom, removeRoom, updateRoom, useConfig, useHomeState, useNodes } from "@/lib/home";
+import { addRoom, boardGoesWith, removeRoom, updateRoom, useConfig, useHomeState, useNodes } from "@/lib/home";
 import { NODE_MAX_ROOMS, RESERVED_PINS, SENSORS, sensorsOf, takenBy, toggleSensor, withSensors, type SensorId } from "@/lib/sensors";
 import { setUnfinished } from "@/lib/unfinished";
 import { nodeUi, slugId, sortedRooms } from "@/lib/view";
@@ -83,7 +83,7 @@ function NewRoom({ config, nodes }: { config: HomeConfig; nodes: ReturnType<type
     const full = picked.filter((s) => takenBy(config, id, s, picked));
     const rooms = sortedRooms(config, true).filter(([, r]) => r.node === id).length;
     const problem = rooms >= NODE_MAX_ROOMS ? `Already has ${NODE_MAX_ROOMS} rooms, its limit` : full.length ? `No place left for: ${full.map(label).join(", ")}` : null;
-    return { id, name: n.name, problem };
+    return { id, name: n.name, problem, rooms };
   });
   const suggested = boards.find((b) => !b.problem)?.id ?? NEW;
   const board = chosen && (chosen === NEW || boards.some((b) => b.id === chosen && !b.problem)) ? chosen : suggested;
@@ -137,7 +137,7 @@ function NewRoom({ config, nodes }: { config: HomeConfig; nodes: ReturnType<type
               <div className="ad-opts">
                 {boards.map((b) => (
                   <button key={b.id} type="button" className={board === b.id ? "ad-opt on" : "ad-opt"} aria-pressed={board === b.id} disabled={!!b.problem} onClick={() => setChosen(b.id)}>
-                    {b.name}<small>{b.problem ?? "Has a place for everything you chose"}</small>
+                    {b.name}<small>{b.problem ?? (b.rooms ? "Has a place for everything you chose" : "Not used by any room")}</small>
                   </button>
                 ))}
                 <button type="button" className={board === NEW ? "ad-opt on" : "ad-opt"} aria-pressed={board === NEW} onClick={() => setChosen(NEW)}>
@@ -172,6 +172,7 @@ function EditRoom({ config, id }: { config: HomeConfig; id: string }) {
   const clash = picked.filter((s) => !before.includes(s) || picked.includes("radar") !== before.includes("radar")).find((s) => takenBy(config, room.node, s, picked, id));
   const added = picked.some((s) => !before.includes(s));
   const last = sortedRooms(config).length < 2;
+  const board = boardGoesWith(config, id);
 
   async function run(what: () => Promise<unknown>, to: string) {
     setBusy(true);
@@ -214,7 +215,9 @@ function EditRoom({ config, id }: { config: HomeConfig; id: string }) {
         <div className="h-label" style={{ margin: 0 }}>Remove this room</div>
         <div className="muted" style={{ fontSize: 13.5 }}>
           {last ? "This is your only room, so it can't be removed."
-            : `${devices.length ? `These devices go with it: ${devices.join(", ")}. ` : ""}Its old history stays. The board stays too, for another room.`}
+            : `${devices.length ? `These devices go with it: ${devices.join(", ")}. ` : ""}Its old history stays. ${board
+              ? `Its board, ${config.nodes[board].name}, is removed too: no other room uses it. To use that ESP32 again, add it as a new board.`
+              : "The board stays."}`}
         </div>
         {!last && (
           <div className="ad-row">

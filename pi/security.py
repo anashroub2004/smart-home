@@ -7,6 +7,7 @@ writes down what happened and tells the owner (docs/contract.md "Door security")
            ... n: 5, then {"type": "lockout", "secs": 60, "round": 1}    -> red critical alert,
                                                                             /home_state/door/lockout_until
            {"type": "keypad", "ok": false, "locked": true}               -> refused during the lockout (logged)
+           {"type": "rfid", "ok": true, "card": 1} | {"ok": false, "n": 2} -> known card | photo + alert, 3 = red
            {"type": "fingerprint", "ok": true, "id": 1}                  -> /access_log + History + last_open
     node:  home/entrance/door_lock/state {"v": 1, "src": "web"}          -> last_open (the app's unlock;
                                                                             commands.py logs that one)
@@ -66,8 +67,10 @@ class Security:
     """Turns the door node's messages into /access_log, History, alerts and /home_state/door.
     `out` is an Outbox (the Pi) or a Writer (the simulator, which writes /home_state itself)."""
 
-    def __init__(self, out, config, clock=time.time):
+    def __init__(self, out, config, clock=time.time, take_photo=None):
         self.out, self.clock = out, clock
+        self.take_photo = take_photo          # -> base64 JPEG or None (no camera / it did not answer)
+        self.card_photos = []                 # photos of the unknown cards since the last correct open
         self.lock = threading.Lock()
         self.door = {"lockout_until": 0}      # /home_state/door
         self.dirty = False                    # self.door changed and is not in Firebase yet
@@ -91,6 +94,13 @@ class Security:
             f = {str(i): name for i, name in enumerate(f) if name}
         return (f or {"1": "Owner"}).get(str(fid), f"Finger #{fid}")
 
+    def card_name(self, cid):
+        """{card id: name} in /config. The card's own number (UID) stays on the door node."""
+        cards = self.config.get("cards") or {}
+        if isinstance(cards, list):
+            cards = {str(i): name for i, name in enumerate(cards) if name}
+        return (cards or {"1": "Owner"}).get(str(cid), f"Card #{cid}")
+
     def where(self):
         return dict(device=self.lock_id, room=self.lock_room, node=self.node)
 
@@ -100,6 +110,11 @@ class Security:
         with self.lock:
             if kind == "lockout":
                 self.locked_out(int(ev.get("secs") or self.th.get("door_lockout_s", 60)), int(ev.get("round") or 1))
+            elif kind == "rfid":
+                if ok:
+                    self.opened("rfid", self.card_name(ev.get("card")))
+                else:
+                    self.unknown_card(int(ev.get("n") or 1))
             elif kind in ("fingerprint", "keypad", "exit_button") and ok:
                 fid = ev.get("id")
                 self.opened(kind, self.finger_name(fid) if kind == "fingerprint" else None, fid)
@@ -125,8 +140,32 @@ class Security:
         if method != "exit_button":                       # a correct open ends the node's lockout
             self.door["lockout_until"] = 0
             self.warned = False
+            self.card_photos = []
         self.dirty = True
         say(f"door opened: {method}" + (f" ({who})" if who else ""))
+
+    def unknown_card(self, n):
+        """A yellow alert with a photo each time; every `door_alarm_after` in a row, the red alarm. No lockout."""
+        limit = int(self.th.get("door_alarm_after", 3))
+        at, photo = self.now_ms(), None
+        jpg = self.take_photo() if self.take_photo else None
+        if jpg:
+            photo = f"p{at}"
+            self.out.put_door_photo(photo, jpg, at)
+            self.card_photos = [photo, *self.card_photos][:3]
+        self.out.log_access("rfid", False, **({"photo": photo} if photo else {}))
+        self.out.log_event("door", "door", "Unknown card at the front door", "rfid", "Card", result="denied",
+                           **self.where(), by_label="Unknown", short="Door stayed locked",
+                           why=f"Unknown card ({n} in a row)", change="No change", tags=["door", "security"])
+        if n % limit == 0:
+            hhmm = datetime.fromtimestamp(self.clock()).strftime("%H:%M")
+            self.out.push_alert("critical", f"{n} unknown cards at the front door", "Front door", "security",
+                                lines=[f"**{n} unknown cards** in a row", f"Today {hhmm} · The door stayed locked."],
+                                photos=list(self.card_photos))
+        else:
+            self.out.push_alert("warning", "Unknown card at the front door", "Front door · door stayed locked",
+                                "security", photos=[photo] if photo else None)
+        say(f"door: unknown card ({n} in a row)" + (" · RED ALARM" if n % limit == 0 else ""))
 
     def refused(self, method, n, locked):
         what = "Wrong PIN" if method == "keypad" else "Unknown fingerprint"

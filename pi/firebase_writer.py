@@ -131,15 +131,37 @@ class Writer:
             self.db.patch(f"energy_waste/{day}", per_device)
 
     # ------------------------------------------------------------ security
-    def log_access(self, method, ok, who=None, at=None):
+    def log_access(self, method, ok, who=None, at=None, photo=None):
         entry = {"at": at or now_ms(), "method": method, "ok": ok}
         if who:
             entry["who"] = who
+        if photo:
+            entry["photo"] = photo
         self.db.post("access_log", entry)
 
-    def push_alert(self, level, title, where, go, lines=None, at=None):
+    def push_alert(self, level, title, where, go, lines=None, at=None, photos=None):
         """level: critical | warning | info | good. go: the web screen to open (security, energy, settings)."""
         alert = {"at": at or now_ms(), "level": level, "title": title, "where": where, "go": go}
         if lines:
             alert["lines"] = lines
+        if photos:
+            alert["photos"] = photos[:3]
         return self.db.post("alerts", alert)
+
+    # ------------------------------------------------------------ door camera
+    def put_door_photo(self, photo_id, jpg, taken_at):
+        """jpg: base64, at most 40 KB. Only suspicious attempts; the newest 20 stay, at most 7 days."""
+        self.db.put(f"door_photos/{photo_id}", {"at": taken_at, "jpg": jpg})
+        kept = self.db.get("door_photos") or {}
+        newest = sorted(kept, key=lambda k: kept[k].get("at", 0), reverse=True)
+        week_ago = now_ms() - 7 * 86_400_000
+        for i, k in enumerate(newest):
+            if i >= 20 or kept[k].get("at", 0) < week_ago:
+                self.db.delete(f"door_photos/{k}")
+
+    def get_camera_live(self):
+        return self.db.get("camera_live") or {}
+
+    def reply_camera_live(self, uid, reply):
+        """reply: {ask, url, secs} | {ask, error} | None (the link expired)."""
+        self.db.put(f"camera_live/{uid}/reply", reply)
