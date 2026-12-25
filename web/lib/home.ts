@@ -238,6 +238,13 @@ function withoutDevices(scenes: HomeConfig["scenes"], gone: string[]): HomeConfi
 
 const withScenes = (config: HomeConfig, gone: string[]) => (config.scenes ? { scenes: withoutDevices(config.scenes, gone) } : {});
 
+/** The board that goes with a room: this is its last room, and it doesn't carry the main meter. */
+export function boardGoesWith(config: HomeConfig, id: string): string | null {
+  const node = config.rooms[id]?.node;
+  if (!node || !config.nodes[node] || config.nodes[node].i2c?.includes("0x44")) return null;
+  return Object.entries(config.rooms).some(([rid, r]) => rid !== id && r.node === node) ? null : node;
+}
+
 export async function removeRoom(config: HomeConfig, id: string) {
   const rooms: HomeConfig["rooms"] = {};
   for (const [rid, r] of Object.entries(config.rooms)) {
@@ -245,7 +252,9 @@ export async function removeRoom(config: HomeConfig, id: string) {
     const { confirm_with, ...rest } = r;
     rooms[rid] = confirm_with && confirm_with !== id ? r : rest; // no other room may wait for this one's radar
   }
-  return saveConfig({ ...config, ...withScenes(config, Object.keys(config.rooms[id]?.devices ?? {})), rooms });
+  const board = boardGoesWith(config, id);
+  const nodes = Object.fromEntries(Object.entries(config.nodes).filter(([n]) => n !== board));
+  return saveConfig({ ...config, ...withScenes(config, Object.keys(config.rooms[id]?.devices ?? {})), nodes, rooms });
 }
 
 export async function setBoard(config: HomeConfig, id: string, board: BoardType) {
