@@ -1277,6 +1277,8 @@ class House:
         summary_real_s = 5.0 if self.args.cloud else 0.5
         if not headless:
             self.handle_twin_commands()
+        if self.args.cloud and not CLOCK.paused and CLOCK.speed == 1 and r - CLOCK.now() > 2:
+            CLOCK.forward(r - CLOCK.now())            # after a pause (or AI training): the real app shows the real time
         t = CLOCK.now()
         dt, ls["last_tick"] = max(0.0, t - ls["last_tick"]), t
         if not headless and r - real.get("cmd", 0) >= self.poll_s:
