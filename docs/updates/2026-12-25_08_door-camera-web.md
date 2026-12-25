@@ -11,6 +11,7 @@
 - **الفتح من التطبيق** يطلب كلمة مرور الحساب في كل مرة، وFirebase نفسه يرفض الأمر بدونها.
 - **Security:** سجل البطاقات، قائمة **Suspicious attempts** مع الصور، والإنذار الأحمر يعرض حتى 3 صور.
 - **Watch live:** يطلب رابطاً مؤقتاً من الـ Pi ويفتح صفحته. لا فيديو في Firebase.
+- **المحاكي** `--door-demo`: قارئ بطاقات وكاميرا بصور مرسومة، يعمل مع Firebase الحقيقي (`docs/DEPLOY.md`). و`security.py` يفهم أحداث `rfid`.
 - أُزيل قسم المقاطع المسجّلة القديم: كان يعرض أوقاتاً بلا فيديو يمكن تشغيله.
 
 ## الملفات التي تغيّرت
@@ -19,17 +20,18 @@
 | `web/app/(app)/security/page.tsx` | الصفحة |
 | `web/components/UnlockSheet.tsx`، `LiveCamera.tsx`، `DoorPhotos.tsx`، `AlertOverlay.tsx`، `DeviceSheet.tsx` | كلمة المرور، المشاهدة، الصور |
 | `web/lib/auth.tsx`، `home.ts` | `confirmPassword`، `askForCamera`، `useDoorPhoto` |
+| `pi/door_demo.py` (جديد)، `sim_house.py`، `security.py`، `firebase_writer.py`، `house_words.py`، `tests/test_door_card.py` | المحاكي والبطاقات والصور |
 | `docs/contract.md`، `web/lib/contract.ts`، `database.rules.json` | الشكل والقواعد |
 
 ## هل غيّرت شيئاً مشتركاً؟ (عقد البيانات، MQTT، seed، القواعد)
 - **نعم، العقد والقواعد.** قسم "الباب بالبطاقة والكاميرا" في العقد.
-- `pi/firebase_writer.py` والـ seed لم يتغيرا: يغيّرهما صاحب جزء الـ Pi مع التنفيذ.
+- `pi/firebase_writer.py`: `log_access(photo)`، `push_alert(photos)`، `put_door_photo`، `reply_camera_live`. الـ seed لم يتغير.
 
 ## هل يؤثر على عمل الأجزاء الأخرى؟
 | الجزء | التأثير |
 |---|---|
 | A الويب | نعم |
-| B الـ Pi | **مطلوب منه:** أحداث `rfid`، التقاط الصور وحذف القديم، الرد على `/camera_live`، صفحة الفيديو، والمحاكي |
+| B الـ Pi | **مطلوب منه:** ربط الكاميرا الحقيقية بـ `Security(take_photo=...)`، والرد على `/camera_live`، وصفحة الفيديو |
 | C الذكاء الاصطناعي | لا |
 | D الـ ESP32 | **مطلوب منه:** عقدة الباب مع RC522، وبرنامج ESP32-CAM |
 
