@@ -348,7 +348,7 @@
   },
   {
    "id": 3,
-   "p": "TSL2561 (0x39)",
+   "p": "BH1750 (0x23)",
    "r": "living",
    "node": "living",
    "x": 18,
@@ -425,7 +425,7 @@
   },
   {
    "id": 10,
-   "p": "BH1750 (0x23)",
+   "p": "MH LDR (AO GPIO35)",
    "r": "bedroom",
    "node": "bedroom",
    "x": 24,
@@ -498,7 +498,7 @@
    "y": 44,
    "z": 0,
    "st": "have",
-   "note": "6×6×8 box; INA226 0x41 in the hub"
+   "note": "6×6×8 box; INA226 0x45 in the hub"
   },
   {
    "id": 17,
@@ -645,7 +645,7 @@
   },
   {
    "id": 31,
-   "p": "5V 2A supply + capacitor + 4× INA226",
+   "p": "5V 3A supply + capacitor + 4× INA226",
    "r": "hub",
    "node": "hub",
    "x": 102,

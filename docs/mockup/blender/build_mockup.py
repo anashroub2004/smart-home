@@ -636,6 +636,8 @@ def conductors(k):
         return ["3V3", "GND", "SIG"]
     if "bh1750" in p or "tsl2561" in p:
         return ["3V3", "GND", "SDA", "SCL"]
+    if "ldr" in p:
+        return ["3V3", "GND", "SIG"]                             # AO only, DO stays empty
     if "led" in p:
         return ["SIG", "GND"]
     if "sg90" in p:
@@ -911,7 +913,7 @@ def build_parts(root):
             part_dht11(p, e, c)
         elif "bh1750" in lp:
             part_light_sensor(p, e, c, "pcb_blue")
-        elif "tsl2561" in lp:
+        elif "tsl2561" in lp or "ldr" in lp:
             part_light_sensor(p, e, c, "pcb_black", w=1.9, h=1.9, chip=0.25)
         elif "led" in lp:
             m = mat("led_" + str(k["id"]), (1.0, 0.95, 0.82), 0.1, alpha=0.9, emit=0.0, emit_color=(1.0, 0.9, 0.7))

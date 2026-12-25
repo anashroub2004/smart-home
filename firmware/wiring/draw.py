@@ -1,9 +1,9 @@
-"""Tinkercad-style wiring pictures for the smart-home mockup (2 nodes x 2 pictures)."""
-import os, subprocess, sys
+"""Tinkercad-style parts for the wiring pictures: scenes.py (per node) and rooms.py (per room) use them."""
+import os, pathlib, shutil, subprocess
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
-FONT = "DejaVu Sans, Arial, sans-serif"
+FONT = "DejaVu Sans, Verdana, Arial, sans-serif"
 COL = {"5V": ("#e53935", "#8e1b18"), "GND": ("#37474f", "#101619"), "3V3": ("#fb8c00", "#9a4f00"),
        "SDA": ("#1e88e5", "#0b4a85"), "SCL": ("#43a047", "#1f5e22"), "SIG": ("#fdd835", "#9c8500"),
        "TX": ("#f5f5f5", "#7b8a91"), "RX": ("#8e24aa", "#4a0f5c")}
@@ -147,7 +147,7 @@ def breadboard(p, x, y, w, label="BREADBOARD of this node (sits in the hub, next
     return rails
 
 
-def psu(p, x, y, line1="Power supply", line2="5V  2A", fill="#263238"):
+def psu(p, x, y, line1="Power supply", line2="5V  3A or more", fill="#263238"):
     p.r(x, y, 190, 95, fill, "#000", rx=8, sw=2)
     p.t(x + 95, y + 36, line1, size=15, fill="#fff", weight="bold")
     p.t(x + 95, y + 58, line2, size=13 if len(line2) > 14 else 15, fill="#ffd54f", weight="bold")
@@ -192,8 +192,21 @@ def lightsensor(p, x, y, name, addr, pins, cable):
     return header(p, pins, x + 23, y + 93, 42, above_labels=False)
 
 
-def fc51(p, x, y, cable):
-    title(p, x + 55, y - 40, "FC-51 (bathroom door)", cable)
+def ldr(p, x, y, cable, name="MH LDR light sensor"):
+    """MH Sensor Series photoresistor module (LDR + LM393): AO is the analog output, DO is not used."""
+    title(p, x + 72, y - 40, name, cable)
+    p.r(x, y, 144, 80, "#b3261e", "#7f1712", rx=6, sw=2)
+    p.c(x + 34, y + 26, 15, "#f3e3b3", "#a1887f")
+    p.raw(f'<path d="M {x + 24} {y + 20} h 20 M {x + 44} {y + 26} h -20 M {x + 24} {y + 32} h 20" stroke="#c62828" stroke-width="2.5" fill="none"/>')
+    p.r(x + 66, y + 14, 24, 24, "#1e88e5", "#0d47a1", rx=3)
+    p.c(x + 78, y + 26, 7, "#ffffff")
+    p.r(x + 104, y + 16, 24, 20, "#111", rx=2)
+    p.t(x + 72, y + 64, "analog · no address", size=12, fill="#fff")
+    return header(p, ["VCC", "GND", "DO", "AO"], x + 18, y + 93, 36, above_labels=False)
+
+
+def fc51(p, x, y, cable, name="FC-51 (bathroom door)"):
+    title(p, x + 55, y - 40, name, cable)
     p.r(x, y, 110, 120, "#1565c0", "#0d47a1", rx=6, sw=2)
     p.c(x + 30, y + 22, 12, "#eceff1", "#90a4ae")
     p.c(x + 80, y + 22, 12, "#212121", "#000")
@@ -313,9 +326,32 @@ def common_power(p, esp, rails, ps, gnd_x, x33, xg):
     p.wire([(gnd_x, rails["GNDT"]), (gnd_x, rails["GNDB"])], "GND")
 
 
+def browser():
+    """Chrome or Edge, for machines without rsvg-convert (Windows)."""
+    roots = [os.environ.get(k, "") for k in ("ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA")]
+    for exe in ("Google/Chrome/Application/chrome.exe", "Microsoft/Edge/Application/msedge.exe"):
+        for r in roots:
+            if r and os.path.exists(os.path.join(r, exe)):
+                return os.path.join(r, exe)
+    return shutil.which("google-chrome") or shutil.which("chromium")
+
+
 def save(p, name):
-    svg = f"{HERE}/{name}.svg"
-    open(svg, "w").write(p.svg())
-    subprocess.run(["rsvg-convert", "-w", str(p.W), "-o", f"{HERE}/{name}.png", svg], check=True)
-    os.remove(svg)
+    svg, png = pathlib.Path(HERE, f"{name}.svg"), pathlib.Path(HERE, f"{name}.png")
+    svg.write_text(p.svg(), encoding="utf-8")
+    try:
+        if shutil.which("rsvg-convert"):
+            subprocess.run(["rsvg-convert", "-w", str(p.W), "-o", str(png), str(svg)], check=True)
+        else:
+            exe = browser()
+            if not exe:
+                raise SystemExit("needs rsvg-convert, Chrome or Edge")
+            png.unlink(missing_ok=True)
+            subprocess.run([exe, "--headless=new", "--disable-gpu", "--hide-scrollbars", "--force-device-scale-factor=1",
+                            f"--window-size={p.W},{p.H}", f"--screenshot={png}", svg.as_uri()],
+                           check=True, capture_output=True)
+            if not png.exists():
+                raise SystemExit(f"{name}: the browser wrote no picture")
+    finally:
+        svg.unlink()
     print("wrote", name)
