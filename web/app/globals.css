@@ -144,6 +144,7 @@ button{font-family:inherit}
 .tab{text-decoration:none}
 .tile{user-select:none;-webkit-touch-callout:none}
 .tile:disabled{cursor:not-allowed}
+.scene:disabled{opacity:.45;cursor:not-allowed}
 .sheet .num{font-variant-numeric:tabular-nums}
 .sheet .bm-v{white-space:nowrap;font-size:clamp(17px,5vw,22px)!important}
 .empty{color:#9BA1AA;font-size:13.5px;padding:6px 0}

@@ -218,7 +218,7 @@ function DeviceSheet({ id, onClose }: { id: string; onClose: () => void }) {
 
         {!lock && cfg.caps.energy !== "none" && (
           <div className="big-metrics">
-            <div className="bm"><div className="bm-v num" style={{ fontSize: 22 }}>{wattsText(w)}</div><div className="bm-l">Using now</div></div>
+            <div className="bm"><div className="bm-v num" style={{ fontSize: 22 }}>{offline ? "—" : wattsText(w)}</div><div className="bm-l">Using now</div></div>
             <div className="bm"><div className="bm-v num" style={{ fontSize: 22 }}>{whText(todayWh)}</div><div className="bm-l">Today</div></div>
             <div className="bm"><div className="bm-v num" style={{ fontSize: 22 }}>{hoursText(hoursOn)}</div><div className="bm-l">On today</div></div>
           </div>

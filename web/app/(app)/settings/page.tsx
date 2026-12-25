@@ -6,11 +6,11 @@ import { ScreenHeader } from "@/components/ScreenHeader";
 import { useToast } from "@/components/Toast";
 import { useAuth } from "@/lib/auth";
 import type { Thresholds } from "@/lib/contract";
-import { removeDevice, removeNode, setPref, setThreshold, useConfig, useConnected, useHomeState, useNodes, usePrefs } from "@/lib/home";
+import { removeDevice, removeNode, setThreshold, useConfig, useHomeState, useHub, useNodes } from "@/lib/home";
 import { timeAgo } from "@/lib/format";
 import { ROOM_STATUS_TEXT, roomStatus } from "@/lib/sensors";
 import { setUnfinished, unfinished } from "@/lib/unfinished";
-import { allDevices, C, controlSummary, hubSilent, nodeUi, sortedRooms } from "@/lib/view";
+import { allDevices, C, controlSummary, hubDown, nodeUi, sortedRooms } from "@/lib/view";
 import { DeviceIcon } from "@/components/DeviceIcon";
 
 const RULES: { key: keyof Thresholds; label: string; unit: string; step: number; min: number; max: number }[] = [
@@ -27,8 +27,8 @@ export default function SettingsPage() {
   const { data: config } = useConfig();
   const { data: state } = useHomeState();
   const { data: nodes } = useNodes();
-  const { data: prefs } = usePrefs();
-  const connected = useConnected();
+  const hub = useHub();
+  const down = hubDown(hub);
   const toast = useToast();
   const [open, setOpen] = useState<ReturnType<typeof unfinished> | null>(null);
   useEffect(() => setOpen(unfinished()), []);
@@ -36,19 +36,17 @@ export default function SettingsPage() {
   const isLock = (id: string) => Object.values(config?.rooms ?? {}).some((r) => r.node === id && Object.values(r.devices ?? {}).some((d) => d.caps.lock)); // runs its own program, other pins
   const boardRooms = (id: string) => Object.values(config?.rooms ?? {}).filter((r) => r.node === id).length;
 
-  const hubOnline = !!state && !hubSilent(state);
+  const connected = hub.link !== "offline";
   const health = [
-    { name: "Raspberry Pi hub", state: hubOnline ? "Online" : `Not reporting · ${timeAgo(state?.updated_at)}`, ok: hubOnline, idle: false, spare: null, board: null },
+    { name: "Raspberry Pi hub", state: hub.link === "live" ? "Online" : hub.link === "silent" ? `Silent · ${timeAgo(hub.at)}` : hub.link === "never" ? "Not connected yet" : "Unknown", ok: hub.link === "live", idle: hub.link !== "silent", spare: null, board: null },
     ...Object.entries(config?.nodes ?? {}).map(([id, n]) => {
       // no times here: the hub writes last_seen when a node connects, not on every message
       const ui = nodeUi(nodes, id);
-      return { name: n.name, spare: boardRooms(id) ? null : id, board: isLock(id) ? null : id, state: ui === "online" ? "Online" : ui === "offline" ? "Offline" : "Not connected yet", ok: ui === "online", idle: ui === "never" };
+      return { name: n.name, spare: boardRooms(id) ? null : id, board: isLock(id) ? null : id, state: ui === "online" ? "Online" : ui === "offline" ? (down ? "Unknown" : "Offline") : "Not connected yet", ok: ui === "online", idle: ui === "never" || down };
     }),
-    { name: "Cloud sync (Firebase)", state: connected ? "Synced" : "Reconnecting…", ok: connected, idle: false, spare: null, board: null },
+    { name: "Cloud sync (Firebase)", state: connected ? "Connected" : "No connection", ok: connected, idle: false, spare: null, board: null },
   ];
   const devices = allDevices(config).filter((d) => !d.cfg.caps?.lock);
-  const waste = prefs?.notify?.waste ?? true;
-  const ai = prefs?.notify?.ai ?? true;
 
   return (
     <>
@@ -138,7 +136,7 @@ export default function SettingsPage() {
           const fmt = (n: number) => (r.step < 1 ? n.toFixed(1) : String(n)) + r.unit;
           const set = (n: number) => {
             const nv = Math.round(Math.min(r.max, Math.max(r.min, n)) * 10) / 10;
-            if (v !== undefined && nv !== v) setThreshold(r.key, nv);
+            if (v !== undefined && nv !== v) setThreshold(r.key, nv).catch(failed);
           };
           return (
             <div key={r.key} className="list-row">
@@ -157,24 +155,10 @@ export default function SettingsPage() {
         <h2 className="h-label">Notifications</h2>
         <div className="list-row">
           <span style={{ flex: 1 }}>
-            Door alerts
-            <div className="muted" style={{ fontSize: 12.5 }}>Always on for safety</div>
+            Red alarm for the door
+            <div className="muted" style={{ fontSize: 12.5 }}>Fills the screen while the app is open. It can&apos;t reach a closed phone.</div>
           </span>
-          <button type="button" className="sw on" aria-pressed="true" aria-label="Door alerts" disabled>
-            <span className="k" />
-          </button>
-        </div>
-        <div className="list-row">
-          <span style={{ flex: 1 }}>Energy waste stopped</span>
-          <button type="button" className={waste ? "sw on" : "sw"} aria-pressed={waste} aria-label="Energy waste notifications" onClick={() => setPref("notify/waste", !waste)}>
-            <span className="k" />
-          </button>
-        </div>
-        <div className="list-row">
-          <span style={{ flex: 1 }}>AI suggestions</span>
-          <button type="button" className={ai ? "sw on" : "sw"} aria-pressed={ai} aria-label="AI suggestion notifications" onClick={() => setPref("notify/ai", !ai)}>
-            <span className="k" />
-          </button>
+          <span className="muted" style={{ fontSize: 13 }}>Always on</span>
         </div>
       </section>
 

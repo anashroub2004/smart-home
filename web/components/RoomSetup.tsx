@@ -3,10 +3,10 @@
 import Link from "next/link";
 import { useEffect, useState, type ReactNode } from "react";
 import type { HomeConfig } from "@/lib/contract";
-import { useHomeState, useNodes } from "@/lib/home";
+import { useHomeState, useHub, useNodes } from "@/lib/home";
 import { readingOf, sensorsOf, sensorWiring } from "@/lib/sensors";
 import { setUnfinished, unfinished, type SetupStep } from "@/lib/unfinished";
-import { nodeUi } from "@/lib/view";
+import { hubDown, nodeUi } from "@/lib/view";
 import { ICheck } from "./Icons";
 import { StepHeader } from "./StepHeader";
 import { useToast } from "./Toast";
@@ -37,6 +37,7 @@ const ForInstaller = () => <span className="chip" style={{ alignSelf: "flex-star
 export function RoomSetup({ config, id }: { config: HomeConfig; id: string }) {
   const { data: nodes } = useNodes();
   const { data: home } = useHomeState();
+  const down = hubDown(useHub());
   const room = config.rooms[id];
   const node = room.node;
   const sensors = sensorsOf(room);
@@ -79,7 +80,7 @@ export function RoomSetup({ config, id }: { config: HomeConfig; id: string }) {
       </section>
     );
 
-  const readings = sensors.map((s) => ({ s, value: readingOf(s, home?.rooms?.[id]) }));
+  const readings = sensors.map((s) => ({ s, value: readingOf(s, online ? home?.rooms?.[id] : undefined) })); // only live readings prove a sensor
   const missing = readings.filter((r) => !r.value);
   const fresh = flow.includes("hub"); // a new room: the hub has to allow it first
 
@@ -121,7 +122,7 @@ export function RoomSetup({ config, id }: { config: HomeConfig; id: string }) {
               {online ? <span style={{ color: "#34C759" }}><ICheck size={18} /></span> : <span className="spin" />}
               <span style={{ flex: 1 }}>{online ? "The board is connected" : "Waiting for the board to connect…"}</span>
             </div>
-            {!online && slow && (
+            {!online && slow && !down && (
               <div className="ad-note warn" style={{ marginTop: 8 }}>
                 Open the Serial Monitor at 115200. <b>WiFi: not connected</b> = the Wi-Fi name or password. <b>rc=4</b> or <b>rc=5</b> = the board&apos;s name or password. <b>rc=-2</b> = the Pi&apos;s address.
               </div>
@@ -147,7 +148,7 @@ export function RoomSetup({ config, id }: { config: HomeConfig; id: string }) {
       {at === "check" && (
         <>
           <section className="card" aria-live="polite">
-            {!online && <div className="ad-note warn" style={{ marginBottom: 8 }}>The {node} board is not connected right now. Check its power.</div>}
+            {!online && !down && <div className="ad-note warn" style={{ marginBottom: 8 }}>The {node} board is not connected right now. Check its power.</div>}
             {readings.map(({ s, value }) => (
               <div key={s.id} className="list-row" style={{ alignItems: "flex-start" }}>
                 {value ? <span style={{ color: "#34C759" }}><ICheck size={18} /></span> : <span className="spin" style={{ marginTop: 3 }} />}

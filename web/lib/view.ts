@@ -1,6 +1,7 @@
 // Turns contract data into the words and colours the design uses. No Firebase here.
 
 import type { Alert, DeviceConfig, DeviceState, EventGroup, HomeConfig, HomeState, NodeStatus, RoomConfig, RoomState } from "./contract";
+import { timeAgo } from "./format";
 
 // ---------------------------------------------------------------- capabilities
 
@@ -40,7 +41,7 @@ export const whText = (wh?: number) => small(wh ?? 0, "Wh");
 
 /** Text under the device name on a tile — same wording as the prototype. */
 export function tileState(cfg: DeviceConfig, st: DeviceState | undefined, offline: boolean, pending: boolean): string {
-  if (offline) return "Not responding";
+  if (offline) return "Not connected";
   if (pending) return "Updating…";
   if (isLock(cfg)) return st?.v ? "Unlocked" : "Locked";
   if (!st?.v) return "Off";
@@ -112,6 +113,19 @@ export const findLock = (config: HomeConfig | null) => allDevices(config).find((
 /** The nodes repeat their readings every 60 s, so a hub silent for this long is not running (or has no internet). */
 export const HUB_SILENT_MS = 3 * 60_000;
 export const hubSilent = (state: HomeState | null, now = Date.now()) => !!state && now - (state.updated_at ?? 0) > HUB_SILENT_MS;
+
+/** "offline" = this phone has no connection · "silent" = the hub stopped reporting · "never" = no hub has reported yet */
+export interface Hub {
+  link: "loading" | "live" | "offline" | "silent" | "never";
+  at?: number; // the hub's last report
+}
+/** Nothing on the screen is live, and nothing can be switched. */
+export const hubDown = (hub: Hub) => hub.link === "silent" || hub.link === "never";
+export function hubText(hub: Hub): string | null {
+  if (hub.link === "offline") return "No connection. This may be out of date, and nothing can be switched until it is back.";
+  if (hub.link === "silent") return `The hub stopped reporting · last update ${timeAgo(hub.at)}`;
+  return hub.link === "never" ? "The hub has not reported yet. Turn it on and check its internet." : null;
+}
 
 /** "never" = in /config but it has not connected once (the door node until its parts arrive). */
 export type NodeUi = "online" | "offline" | "never";

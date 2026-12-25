@@ -4,11 +4,11 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { RoomBlock } from "@/components/RoomBlock";
 import { IBell, IGear, IHistory, IHouse, ILeave, IMoon, ISparkle } from "@/components/Icons";
-import { answerSuggestion, applyScene, useAiSchedule, useAlerts, useConfig, useConnected, useHomeState, useNodes, useSuggestions } from "@/lib/home";
+import { useToast } from "@/components/Toast";
+import { answerSuggestion, applyScene, useAiSchedule, useAlerts, useConfig, useHomeState, useHub, useNodes, useSuggestions } from "@/lib/home";
 import { useActivitySeen } from "@/lib/seen";
-import { timeAgo } from "@/lib/format";
 import { roomStatus } from "@/lib/sensors";
-import { C, dateLine, greeting, hubSilent, nodeUi, sortedRooms } from "@/lib/view";
+import { C, dateLine, greeting, hubDown, hubText, nodeUi, sortedRooms } from "@/lib/view";
 
 const SCENE_ICON: Record<string, typeof IHouse> = { home: IHouse, away: ILeave, sleep: IMoon };
 
@@ -19,7 +19,8 @@ export default function HomePage() {
   const { data: schedule } = useAiSchedule();
   const { list: suggestions } = useSuggestions();
   const { list: alerts } = useAlerts(30);
-  const connected = useConnected();
+  const hub = useHub();
+  const toast = useToast();
   const seen = useActivitySeen();
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
@@ -27,7 +28,13 @@ export default function HomePage() {
     return () => clearInterval(t);
   }, []);
 
-  if (loading) return <div className="skeleton" />;
+  if (loading)
+    return hub.link !== "offline" ? <div className="skeleton" /> : (
+      <div className="card">
+        <div style={{ fontWeight: 700 }}>No connection</div>
+        <div className="muted" style={{ fontSize: 13.5, marginTop: 4 }}>Check this phone&apos;s internet. Your home appears here as soon as it is back.</div>
+      </div>
+    );
   if (!config)
     return (
       <div className="card">
@@ -38,20 +45,27 @@ export default function HomePage() {
 
   const rooms = sortedRooms(config).filter(([id, r]) => roomStatus(id, r, state, nodes) === "ready"); // the rest waits in Settings
   const offlineNodes = Object.entries(nodes ?? {}).filter(([id, n]) => !n.online && config.nodes[id]).map(([id]) => id);
+  const down = hubDown(hub);
+  const live = !down && hub.link !== "offline";
+  const noBoards = rooms.length > 0 && rooms.every(([, r]) => nodeUi(nodes, r.node) === "never");
+  const failed = () => toast("Could not send it. Check your connection.");
   const lockout = (state?.door?.lockout_until ?? 0) > Date.now();
   const occCount = rooms.filter(([id, r]) => state?.rooms?.[id]?.occ && nodeUi(nodes, r.node) === "online").length;
   const power = state?.power_w ?? 0;
 
   let statusText = `All quiet · ${occCount} ${occCount === 1 ? "room" : "rooms"} occupied · ${power.toFixed(1)} W`;
   let statusDot = C.good;
-  if (!connected) [statusText, statusDot] = ["Reconnecting to your home…", C.warn];
-  else if (hubSilent(state, now.getTime())) [statusText, statusDot] = [`The hub stopped reporting · last update ${timeAgo(state?.updated_at)}`, C.warn];
+  const problem = hubText(hub);
+  if (problem) [statusText, statusDot] = [problem, C.warn];
+  else if (hub.link === "loading") [statusText, statusDot] = ["Connecting to your home…", C.dim];
+  else if (noBoards) [statusText, statusDot] = ["The hub is on. Waiting for the first board to connect.", C.warn];
+  else if (offlineNodes.length > 1) [statusText, statusDot] = [`${offlineNodes.length} boards are offline`, C.warn];
   else if (offlineNodes.length) [statusText, statusDot] = [`${config.nodes[offlineNodes[0]]?.name ?? offlineNodes[0]} is offline`, C.warn];
   else if (lockout) [statusText, statusDot] = ["Front door keypad is locked", C.warn];
 
   const unread = alerts.filter((a) => a.at > seen).length;
-  const topSug = suggestions.find((s) => !s.response);
-  const plan = Object.values(schedule ?? {})
+  const topSug = live ? suggestions.find((s) => !s.response) : undefined;
+  const plan = Object.values((!down && schedule) || {})
     .filter((d) => (d.action === "schedule_on" || d.action === "keep_on") && d.title)
     .sort((a, b) => (a.time ?? "").localeCompare(b.time ?? ""));
   const scenes = Object.entries(config.scenes ?? {}).sort(([, a], [, b]) => (a.order ?? 0) - (b.order ?? 0));
@@ -81,9 +95,9 @@ export default function HomePage() {
         <div className="scenes" role="group" aria-label="Scenes">
           {scenes.map(([id, s]) => {
             const Icon = SCENE_ICON[id] ?? IHouse;
-            const on = state?.scene === id;
+            const on = !down && state?.scene === id;
             return (
-              <button key={id} type="button" className={on ? "scene on" : "scene"} aria-pressed={on} onClick={() => applyScene(id, s.set)}>
+              <button key={id} type="button" className={on ? "scene on" : "scene"} aria-pressed={on} disabled={!live || noBoards} onClick={() => applyScene(id, s.set).catch(failed)}>
                 <Icon size={18} sw={1.9} />
                 {s.name}
               </button>
@@ -101,8 +115,8 @@ export default function HomePage() {
             <div style={{ fontWeight: 700, fontSize: 15 }}>{topSug.title}</div>
             <div className="muted" style={{ fontSize: 13.5, marginTop: 3 }}>{topSug.why}</div>
             <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
-              <button type="button" className="btn btn-light" onClick={() => answerSuggestion(topSug.id, topSug, true)}>Yes</button>
-              <button type="button" className="btn" onClick={() => answerSuggestion(topSug.id, topSug, false)}>Not now</button>
+              <button type="button" className="btn btn-light" onClick={() => answerSuggestion(topSug.id, topSug, true).catch(failed)}>Yes</button>
+              <button type="button" className="btn" onClick={() => answerSuggestion(topSug.id, topSug, false).catch(failed)}>Not now</button>
             </div>
           </div>
         </div>
@@ -123,8 +137,8 @@ export default function HomePage() {
           ))}
           {!plan.length && (
             <div className="tl-item">
-              <div style={{ fontSize: 14, fontWeight: 600 }}>Nothing planned</div>
-              <div className="muted" style={{ fontSize: 12.5, marginTop: 2 }}>The AI acts when it is sure enough. Otherwise it asks you.</div>
+              <div style={{ fontSize: 14, fontWeight: 600 }}>{down ? "No plan while the hub is silent" : "Nothing planned"}</div>
+              <div className="muted" style={{ fontSize: 12.5, marginTop: 2 }}>{down ? "The AI runs on the hub." : "The AI acts when it is sure enough. Otherwise it asks you."}</div>
             </div>
           )}
         </div>
@@ -132,7 +146,7 @@ export default function HomePage() {
 
       <div className="rooms-grid">
         {rooms.map(([id, room]) => (
-          <RoomBlock key={id} id={id} room={room} state={state?.rooms?.[id]} devices={state?.devices} offline={nodeUi(nodes, room.node) !== "online"} />
+          <RoomBlock key={id} id={id} room={room} state={state?.rooms?.[id]} devices={state?.devices} conn={nodeUi(nodes, room.node)} />
         ))}
       </div>
     </>

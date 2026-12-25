@@ -15,7 +15,7 @@ import {
   update,
   type Query,
 } from "firebase/database";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { fbAuth, fbDb } from "./firebase";
 import type {
   AccessEntry,
@@ -34,13 +34,15 @@ import type {
   BoardType,
   NodeConfig,
   NodeStatus,
-  Prefs,
   RoomConfig,
   SceneValue,
   Suggestion,
   Summary,
   Thresholds,
 } from "./contract";
+import { hubDown, hubSilent, type Hub } from "./view";
+
+const OFFLINE_AFTER_MS = 4_000;
 
 export const PATHS = {
   config: "config",
@@ -59,7 +61,6 @@ export const PATHS = {
   accessLog: "access_log",
   alerts: "alerts",
   alertAck: (id: string) => `alerts/${id}/ack`,
-  prefs: "prefs",
   doorPhoto: (id: string) => `door_photos/${id}`,
   cameraLive: (uid: string) => `camera_live/${uid}`,
 } as const;
@@ -110,13 +111,48 @@ function useLatest<T extends { at: number }>(path: string, limit: number) {
 
 export const useConfig = () => useValue<HomeConfig>(PATHS.config);
 export const useHomeState = () => useValue<HomeState>(PATHS.homeState);
-export const useNodes = () => useValue<Record<string, NodeStatus>>(PATHS.nodes);
+let wasOffline = false; // so the next page doesn't start from "live" again
+
+/** Is the hub there? Compared with Firebase's clock, so a phone with a wrong clock still gets it right. */
+export function useHub(): Hub {
+  const { data: state, loading } = useHomeState();
+  const connected = useConnected();
+  const { data: offset } = useValue<number>(".info/serverTimeOffset");
+  const [offline, setOffline] = useState(wasOffline);
+  const [, tick] = useState(0);
+  useEffect(() => {
+    const now = (v: boolean) => setOffline((wasOffline = v));
+    if (connected) return now(false);
+    const t = setTimeout(() => now(true), OFFLINE_AFTER_MS); // opening the app takes a moment
+    return () => clearTimeout(t);
+  }, [connected]);
+  useEffect(() => {
+    const t = setInterval(() => tick((n) => n + 1), 15_000);
+    return () => clearInterval(t);
+  }, []);
+  const at = state?.updated_at;
+  if (offline) return { link: "offline", at };
+  if (loading) return { link: "loading" };
+  if (!at) return { link: "never" };
+  return { link: hubSilent(state, Date.now() + (offset ?? 0)) ? "silent" : "live", at };
+}
+
+/** While the hub is silent nobody updates /nodes: a board it left "online" is not known to be online. */
+export function useNodes(): Live<Record<string, NodeStatus>> {
+  const live = useValue<Record<string, NodeStatus>>(PATHS.nodes);
+  const down = hubDown(useHub());
+  const data = useMemo(() => {
+    if (live.loading || live.error) return null;
+    const nodes = live.data ?? {}; // no board has ever connected
+    return down ? Object.fromEntries(Object.entries(nodes).map(([id, n]) => [id, { ...n, online: false }])) : nodes;
+  }, [live, down]);
+  return { ...live, data };
+}
 export const useEnergyDaily = () => useValue<Record<string, EnergyDay>>(PATHS.energyDaily);
 /** Wasted Wh per device and cause for one day ("YYYY-MM-DD"). */
 export const useEnergyWaste = (day: string) => useValue<EnergyWasteDay>(`${PATHS.energyWaste}/${day}`);
 export const useAiSchedule = () => useValue<Record<string, AiDecision>>(PATHS.aiSchedule);
 export const useAiInsights = () => useValue<AiInsights>(PATHS.aiInsights);
-export const usePrefs = () => useValue<Prefs>(PATHS.prefs);
 /** One room's per-minute summaries for one day ("YYYY-MM-DD"), keyed "HH:MM". */
 export const useSummaries = (room: string | null, day: string) =>
   useValue<Record<string, Summary>>(room ? PATHS.summaries(room, day) : null);
@@ -150,12 +186,19 @@ export interface CommandOpts {
   mode?: string;
 }
 
+/** Without a connection Firebase keeps a write and sends it later: a light, or the door, would switch minutes after the tap. */
+async function mustBeConnected() {
+  const ok = await new Promise<boolean>((done) => onValue(ref(fbDb(), ".info/connected"), (s) => done(s.val() === true), { onlyOnce: true }));
+  if (!ok) throw new Error("No connection");
+}
+
 export async function sendCommand(
   device: string,
   v: 0 | 1,
   opts: CommandOpts = {},
   extra?: Pick<Command, "scene" | "via" | "confidence">,
 ) {
+  await mustBeConnected();
   const cmd: Command = { v, by: uid(), at: serverTimestamp(), status: "pending" };
   if (opts.level !== undefined) cmd.level = opts.level; // Firebase rejects `undefined`
   if (opts.mode !== undefined) cmd.mode = opts.mode;
@@ -175,8 +218,9 @@ export async function applyScene(sceneId: string, setMap: Record<string, SceneVa
   );
 }
 
-/** Returns false when the suggestion was already withdrawn by the hub (expired or the room changed). */
+/** Returns false when the suggestion was already withdrawn by the hub (expired or the room changed). Throws without a connection. */
 export async function answerSuggestion(id: string, s: Suggestion, accept: boolean): Promise<boolean> {
+  await mustBeConnected();
   try {
     await update(ref(fbDb(), PATHS.suggestion(id)), { response: accept ? "accept" : "dismiss" });
   } catch {
@@ -198,15 +242,12 @@ export async function setAiPause(device: string, minutes: number | null) {
 
 /** The hub answers in `reply` with the same `ask`. */
 export async function askForCamera(ask: string) {
+  await mustBeConnected();
   await update(ref(fbDb(), PATHS.cameraLive(uid())), { ask, asked_at: serverTimestamp() });
 }
 
 export async function ackAlert(id: string) {
   await set(ref(fbDb(), PATHS.alertAck(id)), true);
-}
-
-export async function setPref(path: "notify/waste" | "notify/ai", value: boolean) {
-  await set(ref(fbDb(), `${PATHS.prefs}/${path}`), value);
 }
 
 /** Every config change bumps `version`; nodes confirm it in /nodes/{node}/config_version. */
