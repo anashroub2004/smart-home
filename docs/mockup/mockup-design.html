@@ -171,11 +171,11 @@ td.n { font-family: var(--mono); direction: ltr; text-align: left; white-space: 
       <div class="note warn"><h3>الرادار والجدار المشترك</h3><p>الخشب 12 mm يحجب موجات LD2410C أكثر من الفوم، لكن لا يمنعها تماماً: رادار الصالة قد يرى يداً في غرفة النوم والعكس. نجرّب أولاً، وإن لزم: الراداران على الجدار الغربي وينظران شرقاً (لا نحو الجدار المشترك)، وتقليل أقصى مسافة كشف في إعدادات LD2410C، وورق ألمنيوم على الجدار بين الصالة وغرفة النوم.</p></div>
       <div class="note"><h3>رادار واحد للصالة والمطبخ</h3><p>الصالة والمطبخ مساحة واحدة مفتوحة طولها 80 سم، فرادار واحد يغطيها كلها، وحساس ضوء واحد يكفيها. المطبخ يأخذ "يوجد شخص" و"الإضاءة" من حساسات الصالة. هذا يوفر قطعاً ويطابق شقة الاستوديو الحقيقية.</p></div>
       <div class="note warn"><h3>من هو "الساكن" في العرض؟</h3><p>الرادار يكشف إنساناً حقيقياً لا دمية. في العرض، <b>يد أحد أعضاء الفريق</b> هي أحمد: تدخل الغرفة فيكشفها الرادار، وتمر من باب الحمام فيعدّها FC-51. لذلك المجسّم بلا سقف.</p></div>
-      <div class="note"><h3>حساسات الضوء تنظر للنافذة</h3><p>BH1750 وTSL2561 على الجدار المقابل للنافذة وبعيداً عن الـ LED، حتى تقيس ضوء النهار لا ضوء اللمبة. النوافذ مفتوحة، ومصباح مكتب خارجي يمثل الشمس.</p></div>
+      <div class="note"><h3>حساسات الضوء تنظر للنافذة</h3><p>BH1750 (الصالة) وMH LDR (غرفة النوم) على الجدار المقابل للنافذة وبعيداً عن الـ LED، حتى تقيس ضوء النهار لا ضوء اللمبة. النوافذ مفتوحة، ومصباح مكتب خارجي يمثل الشمس.</p></div>
       <div class="note"><h3>FC-51 عند باب الحمام</h3><p>مداه 2 إلى 30 سم تقريباً. يُثبّت على جانب الباب على ارتفاع 3 سم وينظر عبر فتحة عرضها 8 سم. العقدة تعدّ المرور: 1 بالداخل، 0 خرج.</p></div>
       <div class="note"><h3>الـ Hub: وحدة خارجية</h3><p>مساحة مكشوفة على الطاولة بجانب الجدار الشرقي (بلا صندوق؛ نعتمد صندوقاً فقط إن اتسع لكل شيء): الـ Pi 5 وشاحنه 27W، والراوتر، ولوحا الـ ESP32 على لوحتي التوسعة، وINA226 الثلاثة، ومصدر 5V مع المكثّف. كل أسلاك البيت تمشي في فراغ الأرضية (3 سم) وتخرج إليه من الجهة الشرقية للفراغ، بلا ثقب في الجدار. البيت نظيف (حساسات وأضواء فقط)، والإلكترونيات في مكان واحد يراه الجمهور.</p></div>
       <div class="note warn"><h3>طول الأسلاك</h3><p>أبعد قطعة عن الـ Hub نحو 1 م. حساسات الضوء (I2C) حساسة للطول: سلك جيد مجدول، وسرعة I2C منخفضة (50–100 kHz) في الكود، وإن لزم موسّع I2C. DHT11 والرادار (UART) وإشارة السيرفو والأزرار تتحمل المتر. كل سلك عليه ملصق باسم القطعة.</p></div>
-      <div class="note"><h3>الكهرباء</h3><p>مصدر 5V 2A للعقد والرادارات والسيرفو، وGND مشترك للجميع، ومكثّف 470–1000µF على خط السيرفو، ولا تتحرك السيرفو الثلاثة معاً بقوة. الـ Pi بشاحنه 27W منفصلاً.</p></div>
+      <div class="note"><h3>الكهرباء</h3><p>مصدر 5V 3A أو أكثر للعقد والرادارات والسيرفو، وGND مشترك للجميع، ومكثّف 470–1000µF على خط السيرفو، ولا تتحرك السيرفو الثلاثة معاً بقوة. الـ Pi بشاحنه 27W منفصلاً.</p></div>
       <div class="note warn"><h3>ثقوب الأسلاك قبل تثبيت الأرضية</h3><p>كل قطعة ينزل سلكها من ثقب صغير في الأرضية العلوية بجانب الجدار. هذه الثقوب تُحفر <b>قبل</b> تثبيت الأرضية العلوية على المكعبات، لأن الحفر بعدها صعب ويضر الأسلاك.</p></div>
       <div class="note"><h3>قطع لاحقة (متقطّعة في الرسم)</h3><p>عقدة الباب (ESP32 الثالث في الـ Hub، بصمة R503 ولوحة أرقام خارج الباب، سيرفو SG90 رابع للقفل، بازر، FC-51 لفتح الباب). أماكنها محجوزة الآن حتى لا نعيد القص.</p></div>
     </div>
@@ -245,20 +245,20 @@ const FURN = [
 const COMP = [
   { id: 1,  p: "LD2410C radar",           r: "living",   node: "living",  x: 1.6,  y: 17,  z: 15, st: "have",    note: "west wall, faces east: living + kitchen" },
   { id: 2,  p: "DHT11",                   r: "living",   node: "living",  x: 30,   y: 33,  z: 12, st: "have",   note: "inner wall, away from window and fan" },
-  { id: 3,  p: "TSL2561 (0x39)",          r: "living",   node: "living",  x: 18,   y: 33,  z: 18, st: "have",   note: "faces the south windows; serves living + kitchen" },
+  { id: 3,  p: "BH1750 (0x23)",           r: "living",   node: "living",  x: 18,   y: 33,  z: 18, st: "have",   note: "faces the south windows; serves living + kitchen" },
   { id: 4,  p: "LED light (living)",      r: "living",   node: "living",  x: 20,   y: 17,  z: 24, st: "have",    note: "front beam (80 × 2)" },
   { id: 5,  p: "LED light (kitchen)",     r: "living",   node: "living",  x: 65,   y: 17,  z: 24, st: "have",    note: "front beam (80 × 2)" },
   { id: 6,  p: "Fan · SG90 servo",        r: "living",   node: "living",  x: 4,    y: 30,  z: 14, st: "have",    note: "corner bracket; INA226 0x40 in the hub" },
   { id: 7,  p: "Toggle switches: living light / fan / kitchen light", r: "living", node: "living", x: 33, y: 1.6, z: 8, st: "have", note: "beside the main door" },
   { id: 8,  p: "LD2410C radar",           r: "bedroom",  node: "bedroom", x: 1.6,  y: 47,  z: 15, st: "have",    note: "west wall, faces east" },
   { id: 9,  p: "DHT11",                   r: "bedroom",  node: "bedroom", x: 55,   y: 47,  z: 12, st: "have",    note: "inner wall" },
-  { id: 10, p: "BH1750 (0x23)",           r: "bedroom",  node: "bedroom", x: 24,   y: 35,  z: 18, st: "have",   note: "faces the north window" },
+  { id: 10, p: "MH LDR (AO GPIO35)",      r: "bedroom",  node: "bedroom", x: 24,   y: 35,  z: 18, st: "have",   note: "faces the north window" },
   { id: 11, p: "LED light",               r: "bedroom",  node: "bedroom", x: 28,   y: 47,  z: 24, st: "have",    note: "back beam (80 × 2)" },
   { id: 12, p: "Fan · SG90 servo",        r: "bedroom",  node: "bedroom", x: 52,   y: 37,  z: 14, st: "have",    note: "bracket; INA226 0x40 in the hub" },
   { id: 13, p: "Toggle switches: bedroom light / fan", r: "bedroom", node: "bedroom", x: 42.5, y: 35, z: 8, st: "have", note: "beside the door" },
   { id: 14, p: "FC-51 bathroom motion (door)", r: "bathroom", node: "bedroom", x: 60.5, y: 35, z: 3, st: "have", note: "door frame, looks across 8 cm; GPIO34" },
   { id: 15, p: "LED light",               r: "bathroom", node: "bedroom", x: 68,   y: 47,  z: 24, st: "have",    note: "back beam; windowless" },
-  { id: 16, p: "Washer · SG90 servo",     r: "bathroom", node: "bedroom", x: 60,   y: 44,  z: 0,  st: "have",    note: "6×6×8 box; INA226 0x41 in the hub" },
+  { id: 16, p: "Washer · SG90 servo",     r: "bathroom", node: "bedroom", x: 60,   y: 44,  z: 0,  st: "have",    note: "6×6×8 box; INA226 0x45 in the hub" },
   { id: 17, p: "Toggle switch: bathroom light", r: "living", node: "bedroom", x: 69, y: 33, z: 8, st: "have", note: "outside the bathroom door" },
   { id: 18, p: "FC-51 kitchen motion",    r: "living",   node: "living",  x: 56,   y: 33,  z: 12, st: "have",    note: "inner wall between the two doors; GPIO34 (suggested spot)" },
   { id: 19, p: "FC-51 living motion",     r: "living",   node: "living",  x: 1.6,  y: 21,  z: 15, st: "have",    note: "beside the radar; GPIO18 (suggested spot)" },
@@ -272,7 +272,7 @@ const COMP = [
   { id: 28, p: "ESP32 living node",       r: "hub",      node: "living",  x: 90,   y: 30,  z: 0,  st: "have",    note: "on two breadboards (no expansion board)" },
   { id: 29, p: "ESP32 bedroom node",      r: "hub",      node: "bedroom", x: 102,  y: 30,  z: 0,  st: "have",    note: "on two breadboards (no expansion board)" },
   { id: 30, p: "ESP32 door node",         r: "hub",      node: "door",    x: 90,   y: 21,  z: 0,  st: "planned", note: "3rd ESP32" },
-  { id: 31, p: "5V 2A supply + capacitor + 4× INA226", r: "hub", node: "hub", x: 102, y: 21, z: 0, st: "have", note: "common GND; main meter INA226 0x44 (R010) to buy" },
+  { id: 31, p: "5V 3A supply + capacitor + 4× INA226", r: "hub", node: "hub", x: 102, y: 21, z: 0, st: "have", note: "common GND; main meter INA226 0x44 (R010) to buy" },
 ];
 const NODE_LABEL = { living: "Living node (ESP32 #1)", bedroom: "Bedroom node (ESP32 #2)", door: "Door node (later)", hub: "Hub (Pi, router, power)" };
 const EXT = HUB.x + HUB.w - W + 2;   // the plan also shows the hub area east of the house

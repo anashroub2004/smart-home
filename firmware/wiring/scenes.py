@@ -1,4 +1,4 @@
-"""Draws the wiring pictures in this folder: python3 firmware/wiring/scenes.py (needs rsvg-convert)."""
+"""Draws the wiring pictures in this folder: python firmware/wiring/scenes.py (rsvg-convert, or Chrome / Edge)."""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from draw import *
@@ -20,41 +20,47 @@ def frame(node, n, what, sub, used, ex, psu_x, gnd_x):
     return p, esp, rails
 
 
-def sensors(node, light_name, light_addr, with_fc51, cables):
-    used = {"D22", "D21", "D17", "D16", "D4"} | ({"D34"} if with_fc51 else set())
+def sensors(node, bh1750, motion, second, cables):
+    """bh1750: this node's light sensor is the BH1750 on I2C (else the analog MH LDR on D35).
+    motion / second: names of the FC-51 on D18 (radar room) and on D34 (room without a radar)."""
+    used = {"D17", "D16", "D4", "D18", "D34"} | ({"D22", "D21"} if bh1750 else {"D35"})
     p, esp, R = frame(node, 1, "SENSORS",
-                      "Radar, temperature, light" + (", bathroom-door sensor" if with_fc51 else "")
-                      + ".  Every wire goes to the pin with the same NAME on your part.", used, 1000, 200, 2310)
-    pins = ["SCL", "SDA", "INT", "GND", "VCC"] if light_name == "TSL2561" else ["SCL", "SDA", "ADDR", "GND", "VCC"]
-    ls = lightsensor(p, 1460, 150, light_name, light_addr, pins, cables["light"])
-    p.wire([ls["SCL"], (ls["SCL"][0], esp["D22"][1]), esp["D22"]], "SCL")
-    p.wire([ls["SDA"], (ls["SDA"][0], esp["D21"][1]), esp["D21"]], "SDA")
+                      "Radar, temperature, light, two motion sensors.  Every wire goes to the pin with the same NAME on your part.",
+                      used, 1000, 200, 2310)
+    if bh1750:
+        ls = lightsensor(p, 1440, 150, "BH1750", "0x23", ["SCL", "SDA", "ADDR", "GND", "VCC"], cables["light"])
+        p.wire([ls["SCL"], (ls["SCL"][0], esp["D22"][1]), esp["D22"]], "SCL")
+        p.wire([ls["SDA"], (ls["SDA"][0], esp["D21"][1]), esp["D21"]], "SDA")
+        empty = ls["ADDR"]
+    else:
+        ls = ldr(p, 770, 150, cables["light"])
+        p.wire([ls["AO"], (ls["AO"][0], esp["D35"][1]), esp["D35"]], "SIG")
+        empty = ls["DO"]
     p.wire([ls["GND"], (ls["GND"][0], R["GNDT"])], "GND")
     p.wire([ls["VCC"], (ls["VCC"][0], R["3V3"])], "3V3")
-    for k in ("ADDR", "INT"):
-        if k in ls:
-            p.t(ls[k][0], ls[k][1] + 50, "empty", size=12, fill="#9e9e9e", layer="top")
-    rd = radar(p, 1800, 150, node["radar"], cables["radar"])
+    p.t(empty[0], empty[1] + 50, "empty", size=12, fill="#9e9e9e", layer="top")
+    for name, x, pin, cable in ((motion, 1700 if bh1750 else 1520, "D18", cables["motion"]),
+                                (second, 590, "D34", cables["second"])):
+        fc = fc51(p, x, 150, cable, name)
+        p.wire([fc["OUT"], (fc["OUT"][0], esp[pin][1]), esp[pin]], "SIG")
+        p.wire([fc["GND"], (fc["GND"][0], R["GNDT"])], "GND")
+        p.wire([fc["VCC"], (fc["VCC"][0], R["3V3"])], "3V3")
+    rd = radar(p, 1880 if bh1750 else 1800, 150, node["radar"], cables["radar"])
     p.wire([rd["RX"], (rd["RX"][0], esp["D17"][1]), esp["D17"]], "RX")
     p.wire([rd["TX"], (rd["TX"][0], esp["D16"][1]), esp["D16"]], "TX")
     p.wire([rd["GND"], (rd["GND"][0], R["GNDT"])], "GND")
     p.wire([rd["VCC"], (rd["VCC"][0], R["5V"])], "5V")
     p.t(rd["OUT"][0], rd["OUT"][1] + 50, "empty", size=12, fill="#9e9e9e", layer="top")
-    dh = dht11(p, 2120, 150, cables["dht"])
+    dh = dht11(p, 2150, 150, cables["dht"])
     p.wire([dh["OUT"], (dh["OUT"][0], esp["D4"][1]), esp["D4"]], "SIG")
     p.wire([dh["−"], (dh["−"][0], R["GNDT"])], "GND")
     p.wire([dh["+"], (dh["+"][0], R["3V3"])], "3V3")
-    if with_fc51:
-        fc = fc51(p, 660, 150, cables["fc51"])
-        p.wire([fc["OUT"], (fc["OUT"][0], esp["D34"][1]), esp["D34"]], "SIG")
-        p.wire([fc["GND"], (fc["GND"][0], R["GNDT"])], "GND")
-        p.wire([fc["VCC"], (fc["VCC"][0], R["3V3"])], "3V3")
-    legend(p, 40, 470, ["! 3.3V ONLY: DHT11, light sensor" + (", FC-51" if with_fc51 else ""),
+    legend(p, 40, 470, ["! 3.3V ONLY: DHT11, light sensor, both FC-51",
                         "! Radar VCC = 5V",
                         "Radar TX -> D16 (RX2),  radar RX -> D17 (TX2)",
-                        ("INT" if light_name == "TSL2561" else "ADDR") + " and radar OUT: leave empty",
+                        "Light sensor " + ("ADDR" if bh1750 else "DO") + " and radar OUT: leave empty",
                         NOTE_COMMON,
-                        "Testing: ESP32 on laptop USB, VIN empty"])
+                        "Testing: ESP32 on laptop USB, VIN empty"], w=500)
     return p
 
 
@@ -128,17 +134,18 @@ def motors(node, servos):
                           "! INA226 IN+ -> 5V rail",
                           "INA226 VBUS joined to its own IN−",
                           "Servo: brown GND, red +, orange SIG",
-                          "SDA/SCL: same D21/D22 as the light",
-                          "  sensor in picture 1 (shared bus)",
+                          *node["bus"],
                           "INA226 ALE: empty",
                           "Capacitor: stripe (−) side to GND"], w=430)
     return p
 
 
 BED = {"title": "BEDROOM node (ESP32 #2)", "short": "BEDROOM node", "radar": "LD2410C radar (bedroom)",
-       "feed": "from main meter (pic 0)"}
+       "feed": "from main meter (pic 0)",
+       "bus": ["SDA/SCL: same D21/D22 as the MAIN", "  METER in picture 0 (shared bus)"]}
 LIV = {"title": "LIVING ROOM node (ESP32 #1)", "short": "LIVING ROOM node", "radar": "LD2410C radar (living)",
-       "feed": "from bedroom (pic 0)"}
+       "feed": "from bedroom (pic 0)",
+       "bus": ["SDA/SCL: same D21/D22 as the light", "  sensor in picture 1 (shared bus)"]}
 
 
 def hub_power():
@@ -188,18 +195,20 @@ def hub_power():
     return p
 
 save(hub_power(), "0_hub_power")
-save(sensors(BED, "TSL2561", "0x39", True,
-             {"light": "cable 10 · navy", "radar": "cable 08 · sky blue", "dht": "cable 09 · blue", "fc51": "cable 14 · brown"}),
+save(sensors(BED, False, "FC-51 (bedroom motion)", "FC-51 bathroom door",
+             {"light": "cable 10 · navy", "radar": "cable 08 · sky blue", "dht": "cable 09 · blue",
+              "motion": "cable 20 · gold", "second": "cable 14 · brown"}),
      "bedroom_1_sensors")
 save(lights(BED, leds=[("Bedroom LED", "D26", "cable 11 · purple"), ("Bathroom LED", "D27", "cable 15 · beige")],
             switches=[("Bedroom fan switch", "D32", "cable 13 · pink"), ("Bedroom light switch", "D33", "cable 13 · pink"),
                       ("Bathroom light switch", "D14", "cable 17 · white")]),
      "bedroom_2_lights_switches")
 save(motors(BED, [("Bedroom fan servo", "D25", "cable 12 · magenta", "0x40", "Power meter: bedroom fan", None),
-                  ("Washer servo", "D13", "cable 16 · grey", "0x41", "Power meter: washer", "A0 bridged to VCC")]),
+                  ("Washer servo", "D13", "cable 16 · grey", "0x45", "Power meter: washer", "A0 bridged to VCC")]),
      "bedroom_3_motors")
-save(sensors(LIV, "BH1750", "0x23", False,
-             {"light": "cable 03 · yellow", "radar": "cable 01 · red", "dht": "cable 02 · orange"}),
+save(sensors(LIV, True, "FC-51 living", "FC-51 kitchen motion",
+             {"light": "cable 03 · yellow", "radar": "cable 01 · red", "dht": "cable 02 · orange",
+              "motion": "cable 19 · maroon", "second": "cable 18 · olive"}),
      "living_1_sensors")
 save(lights(LIV, leds=[("Living room LED", "D26", "cable 04 · lime"), ("Kitchen LED", "D27", "cable 05 · green")],
             switches=[("Living fan switch", "D32", "cable 07 · cyan"), ("Living light switch", "D33", "cable 07 · cyan"),
