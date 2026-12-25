@@ -41,7 +41,7 @@ function BoardScreen() {
   return (
     <>
       <ScreenHeader title={node.name} back="/settings" />
-      {!board || change ? <section className="card"><BoardPicker value={board} onPick={save} /></section> : (
+      {change ? <section className="card"><BoardPicker value={board} onPick={save} /></section> : (
         <section className="card">
           <div style={{ display: "flex", flexWrap: "wrap", gap: "6px 14px", marginBottom: 14, fontSize: 12.5 }}>
             {Object.values(LOOK).map(([color, label]) => <span key={label} style={{ display: "flex", alignItems: "center", gap: 6 }}><i className="dot" style={{ background: color }} />{label}</span>)}

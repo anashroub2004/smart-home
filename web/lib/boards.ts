@@ -24,10 +24,10 @@ export const BOARDS: Record<BoardType, Board> = {
 };
 export const BOARD_TYPES = Object.keys(BOARDS) as BoardType[];
 
-/** The board of a node, or undefined while nobody said which one it is. */
-export const boardOf = (config: HomeConfig, node: string): BoardType | undefined => {
+/** The board of a node. A new board is asked about once, in Add room; the ones from before that are all 30 pins. */
+export const boardOf = (config: HomeConfig, node: string): BoardType => {
   const b = config.nodes[node]?.board;
-  return b && BOARDS[b] ? b : undefined;
+  return b && BOARDS[b] ? b : "esp32-30";
 };
 
 /** "Left side, 5th from the top · printed D35" */

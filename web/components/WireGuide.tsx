@@ -40,7 +40,7 @@ export function WireGuide({ wiring, config, node }: { wiring: Wiring; config: Ho
 
   return (
     <>
-      {!board || change ? (
+      {change ? (
         <div style={{ marginBottom: 18 }}>
           <BoardPicker value={board} disabled={saving} onPick={(b) => {
             setSaving(true);
@@ -63,7 +63,7 @@ export function WireGuide({ wiring, config, node }: { wiring: Wiring; config: Ho
           return (
             <button key={i} type="button" className={`ad-wire${selected === i ? " on" : ""}${done.has(i) ? " done" : ""}`} aria-pressed={done.has(i)} onClick={() => tap(i)}>
               <span className="n" style={{ background: s.color }}>{done.has(i) ? "✓" : i + 1}</span>
-              <span>{s.text}{board && g !== null && <small className="muted" style={{ display: "block", fontSize: 12.5 }}>{whereIs(board, g)}</small>}</span>
+              <span>{s.text}{g !== null && <small className="muted" style={{ display: "block", fontSize: 12.5 }}>{whereIs(board, g)}</small>}</span>
             </button>
           );
         })}
