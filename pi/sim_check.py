@@ -7,9 +7,10 @@ chosen values (night, someone in, ...), and this script watches what the lights 
     cd ~/smart-home && sudo /opt/smart-home/.venv/bin/python pi/sim_check.py            # ~6 min, lights + fan
     ... pi/sim_check.py --only fan    # the fan (servo) and the light together, ~2 min
     ... pi/sim_check.py --long        # also "empty room -> off" (waits empty_room_off_min + 1 min)
+    ... pi/sim_check.py --node bedroom  # the bedroom light + fan and the bathroom light, ~3 min
 
 Something must decide while it runs: the normal service (rules + AI), or the rules alone (pi/automation.py
---no-ai). It switches the living room and kitchen lights off at the start (src "test": no hands-off) and
+--no-ai). It switches the chosen node's lights and fan off at the start (src "test": no hands-off) and
 ends every simulation at the end. Do not touch the wall switches meanwhile (a press = hands off for 2 h).
 """
 import argparse
@@ -24,7 +25,8 @@ from hw_check import ENV_FILE, Bus, wait_for  # noqa: E402
 
 ROOM, KITCHEN = "living", "kitchen"
 LIGHT, KLIGHT, FAN = "living_light", "kitchen_light", "living_fan"
-NODE = "living"
+BROOM, BATH = "bedroom", "bathroom"
+BLIGHT, BATHLIGHT, BFAN = "bedroom_light", "bathroom_light", "bedroom_fan"
 TTL = 900
 GREEN, RED, CYAN, END = "\033[32m", "\033[31m", "\033[36m", "\033[0m"
 
@@ -32,6 +34,7 @@ GREEN, RED, CYAN, END = "\033[32m", "\033[31m", "\033[36m", "\033[0m"
 class Check:
     def __init__(self, args):
         self.bus = Bus(args)
+        self.node = args.node
         self.results = []
         self.color = not args.no_color
 
@@ -40,7 +43,7 @@ class Check:
 
     def sim(self, room, **kv):
         body = {"room": room, "ttl_s": TTL, **kv}
-        self.bus.publish(f"home/{NODE}/sim", body)
+        self.bus.publish(f"home/{self.node}/sim", body)
         print(f"   sim {room}: {json.dumps(kv)}", flush=True)
 
     def state(self, room, dev):
@@ -221,6 +224,69 @@ def fan_cases(c, args, fast):
         c.say("== F6. (skipped) empty -> off: start the rules with --empty-off-s 10 to check it at once")
 
 
+def bedroom_cases(c, args, fast):
+    """The bedroom node: the bedroom light (MH LDR) and fan (servo), the bathroom light (FC-51 at the door,
+    no window: dark at any hour)."""
+    c.say("== B1. daytime, someone comes into the bedroom -> the light stays off")
+    t0 = time.monotonic()
+    c.sim(BROOM, presence=1)
+    c.expect_off("bedroom: day + someone in", BROOM, BLIGHT, t0)
+
+    c.say("== B2. night, the bedroom is empty -> nothing switches on")
+    c.sim(BROOM, presence=0)
+    time.sleep(15)
+    t0 = time.monotonic()
+    c.sim(BROOM, lux=10)
+    c.expect_off("bedroom: night + empty", BROOM, BLIGHT, t0, seconds=15)
+
+    c.say("== B3. night, someone comes into the bedroom -> the light switches on")
+    t0 = time.monotonic()
+    c.sim(BROOM, presence=1)
+    c.expect_on("bedroom: night + someone comes in", BROOM, BLIGHT, t0)
+
+    c.say("== B4. someone walks into the bathroom (no window: dark at any hour) -> the bathroom light switches on")
+    t0 = time.monotonic()
+    c.sim(BATH, presence=1)
+    c.expect_on("bathroom: someone comes in", BATH, BATHLIGHT, t0)
+    c.sim(BATH, presence=0)
+
+    c.say("== B5. someone in the bedroom, 22 °C -> the fan stays off")
+    c.off(BROOM, BFAN)
+    t0 = time.monotonic()
+    c.sim(BROOM, temp=22)
+    c.expect_off("fan: someone in + 22 °C", BROOM, BFAN, t0, seconds=15)
+
+    c.say("== B6. it gets hot (30 °C) -> the fan switches on")
+    t0 = time.monotonic()
+    c.sim(BROOM, temp=30)
+    c.expect_on("fan: someone in + 30 °C", BROOM, BFAN, t0)
+
+    c.say("== B7. it cools down (24 °C) -> the fan switches off")
+    t0 = time.monotonic()
+    c.sim(BROOM, temp=24)
+    got = wait_for(lambda: [s for s in c.switches(BROOM, BFAN, t0) if s[0] == 0], 20)
+    c.result("fan: cools to 24 °C -> off", bool(got),
+             f"off by '{got[0][1]}' after {time.monotonic() - t0:.0f} s" if got else "still on after 20 s")
+
+    if fast:
+        c.say(f"== B8. the bedroom gets empty -> its light off after {fast[0]} s")
+        t0 = time.monotonic()
+        c.sim(BROOM, presence=0)
+        got = wait_for(lambda: [s for s in c.switches(BROOM, BLIGHT, t0) if s[0] == 0], float(fast[0]) + 30, 1)
+        c.result("bedroom: empty -> light off", bool(got),
+                 f"off by '{got[0][1]}' after {time.monotonic() - t0:.0f} s" if got else "still on")
+    else:
+        c.say("== B8. (skipped) empty -> off: start the rules with --empty-off-s 10 to check it at once")
+
+    c.say("== B9. hot (30 °C) but the bedroom is empty -> the fan stays off")
+    c.off(BROOM, BFAN)
+    c.sim(BROOM, presence=0)
+    time.sleep(15)
+    t0 = time.monotonic()
+    c.sim(BROOM, temp=30)
+    c.expect_off("fan: empty + 30 °C", BROOM, BFAN, t0, seconds=15)
+
+
 def main():
     ap = argparse.ArgumentParser(description="Check the lights' decisions with the sensor simulation")
     ap.add_argument("--host", default="localhost")
@@ -230,6 +296,8 @@ def main():
     ap.add_argument("--long", action="store_true", help="also wait for 'empty room -> off' (about 11 min)")
     ap.add_argument("--empty-min", type=float, default=10, help="thresholds.empty_room_off_min (default 10)")
     ap.add_argument("--only", choices=("light", "fan"), help="only the light cases, or only the fan (+ light) cases")
+    ap.add_argument("--node", choices=("living", "bedroom"), default="living",
+                    help="living = living room + kitchen (default); bedroom = bedroom + bathroom")
     ap.add_argument("--no-color", action="store_true")
     args = ap.parse_args()
     c = Check(args)
@@ -252,18 +320,23 @@ def main():
               "   Stop them all:  sudo pkill -f pi/automation.py ; sudo systemctl stop smart-home-automation\n"
               "   then start ONE.", RED)
         sys.exit(1)
-    if any(w.startswith("by hand") for w in who) and not any("empty -> off after" in w for w in who):
+    if args.node == "living" and any(w.startswith("by hand") for w in who) \
+            and not any("empty -> off after" in w for w in who):
         c.say("   the rules run without --empty-off-s: the kitchen stays occupied 20 min after a visit, so case 4\n"
               "   fails when you run this again within 20 min. Start the rules with --empty-off-s 10.", RED)
-    if bus.last(f"home/{NODE}/status") != "online":
-        sys.exit(f"node {NODE} is not online")
-    cfg = json.loads(bus.last(f"home/{NODE}/config") or "{}")
+    node = args.node
+    if bus.last(f"home/{node}/status") != "online":
+        sys.exit(f"node {node} is not online")
+    fast = [w.split("empty -> off after ", 1)[1].split(" s")[0] for w in who if "empty -> off after" in w]
+    if node == "bedroom":
+        return run_bedroom(c, args, fast)
+    cfg = json.loads(bus.last(f"home/{node}/config") or "{}")
     confirm = ((cfg.get("rooms") or {}).get(KITCHEN) or {}).get("confirm_with")
     print(f"   node config v{cfg.get('version')}, kitchen confirm_with: {confirm!r}"
           + ("" if confirm else "  (old /config: run sudo bash pi/deploy/install.sh)"))
 
     c.say("== start: lights off, both rooms empty, temperature held at 22 °C")
-    bus.publish(f"home/{NODE}/sim", {"clear": True})
+    bus.publish(f"home/{node}/sim", {"clear": True})
     time.sleep(1)
     c.sim(ROOM, presence=0, lux=400, temp=22, hum=50)
     c.sim(KITCHEN, presence=0)
@@ -271,17 +344,40 @@ def main():
     c.off(KITCHEN, KLIGHT)
     time.sleep(15)              # empty (the kitchen: --empty-off-s after its last motion); a press's hands-off ends
 
-    fast = [w.split("empty -> off after ", 1)[1].split(" s")[0] for w in who if "empty -> off after" in w]
     if args.only != "fan":
         light_cases(c, args, fast)
     if args.only != "light":
         fan_cases(c, args, fast)
 
     c.say("== end: every simulation ends, lights and fan off")
-    bus.publish(f"home/{NODE}/sim", {"clear": True})
+    bus.publish(f"home/{node}/sim", {"clear": True})
     c.off(ROOM, FAN)
     c.off(ROOM, LIGHT)
     c.off(KITCHEN, KLIGHT)
+    summary(c)
+
+
+def run_bedroom(c, args, fast):
+    bus = c.bus
+    c.say("== start: bedroom + bathroom lights and the fan off, both rooms empty, day, 22 °C")
+    bus.publish("home/bedroom/sim", {"clear": True})
+    time.sleep(1)
+    c.sim(BROOM, presence=0, lux=400, temp=22, hum=50)
+    c.sim(BATH, presence=0)
+    c.off(BROOM, BLIGHT)
+    c.off(BROOM, BFAN)
+    c.off(BATH, BATHLIGHT)
+    time.sleep(15)
+    bedroom_cases(c, args, fast)
+    c.say("== end: every simulation ends, lights and fan off")
+    bus.publish("home/bedroom/sim", {"clear": True})
+    c.off(BROOM, BFAN)
+    c.off(BROOM, BLIGHT)
+    c.off(BATH, BATHLIGHT)
+    summary(c)
+
+
+def summary(c):
     ok = sum(1 for _, r in c.results if r)
     c.say(f"\n{ok} / {len(c.results)} PASS", GREEN if ok == len(c.results) else RED)
     if ok < len(c.results):
