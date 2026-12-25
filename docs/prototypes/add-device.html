@@ -1,0 +1,336 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Add device · prototype</title>
+<style>
+/* ---------- from the prototype ---------- */
+body{margin:0;background:#0E0F12;color:#F2F3F5;font-family:var(--font-manrope,'Manrope'),system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+a{color:#8FB8FF}a:hover{color:#B5D0FF}
+*{box-sizing:border-box}
+button{font-family:inherit}
+.num{font-variant-numeric:tabular-nums}
+.app{height:100vh;height:100dvh;display:flex;flex-direction:column;position:relative;overflow:hidden;background:#0E0F12}
+.scroll{flex:1;overflow-y:auto;padding:20px 18px 28px}
+.wrap{max-width:980px;margin:0 auto;display:flex;flex-direction:column;gap:22px}
+.tabs{display:flex;justify-content:space-around;border-top:1px solid #1E2126;background:#111315;padding:4px 6px 8px;flex:none}
+.brand{display:none}
+.tab{background:none;border:0;color:#8C929B;display:flex;flex-direction:column;align-items:center;gap:3px;font-weight:600;font-size:11px;min-width:64px;min-height:52px;justify-content:center;cursor:pointer;border-radius:12px}
+.tab.on{color:#F2F3F5}
+.tab:focus-visible,.tile:focus-visible,.more:focus-visible,.icon-btn:focus-visible,.scene:focus-visible,.row-btn:focus-visible,.btn:focus-visible,.seg button:focus-visible,.sw:focus-visible{outline:2px solid #8FB8FF;outline-offset:2px}
+.icon-btn{width:44px;height:44px;border-radius:50%;border:0;background:#1A1C20;color:#DADDE2;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;position:relative;flex:none}
+.badge{position:absolute;top:6px;right:6px;min-width:16px;height:16px;border-radius:8px;background:#FF5A52;color:#fff;font-size:10px;font-weight:700;display:flex;align-items:center;justify-content:center;padding:0 4px}
+.status{display:inline-flex;align-items:center;gap:8px;font-size:14px;color:#B9BEC6;margin-top:6px}
+.dot{width:8px;height:8px;border-radius:50%;flex:none}
+.h-label{font-size:13px;font-weight:600;color:#9BA1AA;margin:0 0 10px}
+.scenes{display:flex;gap:8px;overflow-x:auto;padding-bottom:2px}
+.scene{min-height:44px;padding:0 16px;border-radius:999px;background:#1A1C20;border:1px solid #25282D;color:#DADDE2;font-weight:600;font-size:14px;display:inline-flex;gap:8px;align-items:center;cursor:pointer;flex:none}
+.scene.on{background:#ECEEF1;color:#141518;border-color:#ECEEF1}
+.card{background:#16181C;border:1px solid #212429;border-radius:20px;padding:16px}
+.suggest{display:flex;gap:12px;align-items:flex-start}
+.btn{min-height:40px;padding:0 16px;border-radius:999px;border:0;background:#24272C;color:#F2F3F5;font-weight:600;font-size:14px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:8px}
+.btn-light{background:#ECEEF1;color:#141518}
+.btn-danger{background:#FF5A52;color:#fff}
+.btn-block{width:100%;min-height:50px;font-size:15px}
+.btn:disabled{opacity:.4;cursor:not-allowed}
+.timeline{position:relative;display:flex;gap:10px;overflow-x:auto}
+.tl-item{flex:1;min-width:150px;padding:12px 14px;border-radius:16px;background:#16181C;border:1px solid #212429}
+.room-block{display:flex;flex-direction:column;gap:10px}
+.rooms-grid{display:flex;flex-direction:column;gap:24px}
+.row-btn{display:flex;align-items:center;gap:10px;background:none;border:0;color:#F2F3F5;padding:0;cursor:pointer;min-height:44px;text-align:left;width:100%}
+.tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.tile-wrap{position:relative}
+.tile{border-radius:20px;background:#1A1C20;border:1px solid #23262B;min-height:112px;padding:14px;text-align:left;color:#F2F3F5;cursor:pointer;display:flex;flex-direction:column;justify-content:space-between;width:100%;gap:14px;transition:background .2s,color .2s}
+.tile.on{background:#ECEEF1;color:#141518;border-color:#ECEEF1}
+.tile.off-line{opacity:.42;cursor:not-allowed}
+.t-ic{width:38px;height:38px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:#26292E;color:#C5CAD1}
+.tile.on .ic-light{background:#F5A524;color:#2A1A00}
+.tile.on .ic-fan{background:#2BB3A3;color:#03211D}
+.tile.on .ic-washer{background:#4C8DFF;color:#fff}
+.t-name{font-weight:700;font-size:14.5px}
+.t-state{font-size:12.5px;color:#9BA1AA;margin-top:2px}
+.tile.on .t-state{color:#4A4F57}
+.tile.pending .t-state{color:#FFB020}
+.tile.on.pending .t-state{color:#8A5A00}
+.tile.failed .t-state{color:#FF7A73}
+.tile.on.failed .t-state{color:#B42318}
+.more{position:absolute;top:6px;right:6px;width:44px;height:44px;border-radius:50%;border:0;background:transparent;color:#8C929B;display:flex;align-items:center;justify-content:center;cursor:pointer}
+.more.dark{color:#4A4F57}
+.spin{width:14px;height:14px;border-radius:50%;border:2px solid currentColor;border-top-color:transparent;animation:spin .8s linear infinite;display:inline-block;vertical-align:-2px;margin-right:6px}
+@keyframes spin{to{transform:rotate(360deg)}}
+.big-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.bm{background:#16181C;border:1px solid #212429;border-radius:18px;padding:14px}
+.bm-v{font-size:26px;font-weight:600}
+.bm-l{font-size:12.5px;color:#9BA1AA;margin-top:2px}
+.list-row{display:flex;align-items:center;gap:12px;padding:12px 0;border-top:1px solid #212429;font-size:14px}
+.list-row:first-child{border-top:0}
+.muted{color:#9BA1AA}
+.ev-ic{width:36px;height:36px;border-radius:50%;background:#1F2227;display:flex;align-items:center;justify-content:center;flex:none;color:#C5CAD1}
+.seg{display:flex;background:#0F1013;border-radius:999px;padding:4px;gap:4px}
+.seg button{flex:1;min-height:40px;border:0;border-radius:999px;background:transparent;color:#9BA1AA;font-weight:600;font-size:14px;cursor:pointer}
+.seg button.on{background:#ECEEF1;color:#141518}
+.sw{width:52px;height:44px;border:0;padding:0;background:transparent;position:relative;cursor:pointer;flex:none}
+.sw::before{content:'';position:absolute;left:2px;top:8px;width:48px;height:28px;border-radius:999px;background:#33363C;transition:background .2s}
+.sw .k{position:absolute;top:11px;left:5px;width:22px;height:22px;border-radius:50%;background:#fff;transition:left .2s}
+.sw.on::before{background:#34C759}.sw.on .k{left:25px}
+.sw:disabled{opacity:.5;cursor:not-allowed}
+.stepper{display:flex;align-items:center;gap:6px}
+.stepper button{width:44px;height:36px;border-radius:10px;border:0;background:#24272C;color:#F2F3F5;font-size:18px;cursor:pointer}
+.scrim{position:fixed;inset:0;background:rgba(0,0,0,.6);display:flex;align-items:flex-end;justify-content:center;z-index:20}
+.sheet{width:100%;max-width:520px;background:#17191D;border-radius:26px 26px 0 0;padding:10px 20px 28px;max-height:90%;overflow-y:auto;display:flex;flex-direction:column;gap:18px}
+.grab{width:40px;height:5px;border-radius:3px;background:#3A3D43;margin:4px auto 0}
+.bars{display:flex;align-items:flex-end;gap:3px;height:64px}
+.bars span{flex:1;border-radius:3px;background:#2E3238;min-height:2px}
+.bars span.hot{background:#2BB3A3}
+.wbars{display:flex;align-items:flex-end;gap:10px;height:120px}
+.wbar{flex:1;display:flex;flex-direction:column;align-items:center;gap:6px;height:100%;justify-content:flex-end}
+.wbar .bar{width:100%;max-width:34px;border-radius:8px;background:#2E3238}
+.wbar .bar.today{background:#ECEEF1}
+.conf{height:5px;border-radius:3px;background:#26292E;overflow:hidden;width:100%}
+.conf span{display:block;height:100%;background:#8FB8FF}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:84px;background:#2A1716;color:#FFC9C5;border:1px solid #5A2A27;padding:12px 16px;border-radius:14px;font-size:14px;z-index:25;display:flex;gap:10px;align-items:center;width:calc(100% - 36px);max-width:420px}
+.alert-screen{position:fixed;inset:0;z-index:30;background:#160A0A;display:flex;flex-direction:column;padding:28px 22px;gap:18px;overflow-y:auto}
+.field{display:flex;flex-direction:column;gap:6px;font-size:13px;color:#9BA1AA}
+.field input{min-height:50px;border-radius:14px;border:1px solid #2A2D33;background:#16181C;color:#F2F3F5;padding:0 14px;font:500 15px Manrope,sans-serif}
+.cam{border-radius:18px;background:#090A0C;border:1px solid #212429;aspect-ratio:16/9;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:8px;color:#9BA1AA;font-size:13px;position:relative}
+.ev-head{display:flex;align-items:flex-start;gap:12px;width:100%;background:none;border:0;color:#F2F3F5;text-align:left;padding:12px 0;cursor:pointer;min-height:56px}
+.ev{border-top:1px solid #212429}.ev:first-child{border-top:0}
+.kv{display:grid;grid-template-columns:120px minmax(0,1fr);gap:6px 12px;font-size:13px;padding:0 0 14px 48px}
+.kv dt{color:#9BA1AA}.kv dd{margin:0;color:#E6E8EB}
+.tag{font-size:11.5px;font-weight:700;padding:2px 8px;border-radius:999px;white-space:nowrap}
+.chip{font-size:12px;font-weight:600;padding:4px 10px;border-radius:999px;background:#1F2227;color:#C5CAD1}
+@media (min-width:600px){.tiles{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media (min-width:900px){
+.app{flex-direction:row}
+.tabs{order:-1;flex-direction:column;justify-content:flex-start;width:232px;border-top:0;border-right:1px solid #1E2126;padding:22px 12px;gap:4px}
+.brand{display:flex}
+.tab{flex-direction:row;justify-content:flex-start;gap:12px;font-size:14px;padding:0 14px;min-height:46px;width:100%}
+.tab.on{background:#1C1F24}
+.scroll{padding:32px 40px 40px}
+.tiles{grid-template-columns:repeat(4,minmax(0,1fr))}
+.rooms-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:28px 24px}
+.scrim{align-items:center}
+.sheet{border-radius:26px;max-height:86%}
+.grab{display:none}
+.toast{bottom:28px}
+}
+
+/* ---------- additions (not in the prototype, same visual language) ---------- */
+.tab{text-decoration:none}
+.tile{user-select:none;-webkit-touch-callout:none}
+.tile:disabled{cursor:not-allowed}
+.sheet .num{font-variant-numeric:tabular-nums}
+.sheet .bm-v{white-space:nowrap;font-size:clamp(17px,5vw,22px)!important}
+.empty{color:#9BA1AA;font-size:13.5px;padding:6px 0}
+.skeleton{background:#16181C;border-radius:20px;min-height:112px;animation:pulse 1.4s ease-in-out infinite}
+@keyframes pulse{50%{opacity:.5}}
+.link-btn{min-height:32px;padding:0 12px;font-size:13px;background:transparent;color:#8FB8FF}
+.icon-btn:disabled{opacity:.4}
+.field select{min-height:50px;border-radius:14px;border:1px solid #2A2D33;background:#16181C;color:#F2F3F5;padding:0 14px;font:500 15px inherit}
+
+/* device families added with the capability model (tile "on" colours) */
+.tile.on .ic-tv{background:#C9A7FF;color:#1C1030}
+.tile.on .ic-fridge{background:#5FD3C4;color:#03211D}
+.tile.on .ic-ac{background:#4CC3FF;color:#03202E}
+.tile.on .ic-heater{background:#FF7A45;color:#2A0E00}
+.tile.on .ic-pump{background:#4C8DFF;color:#fff}
+.tile.on .ic-plug,.tile.on .ic-generic,.tile.on .ic-lock{background:#8FB8FF;color:#0B1A33}
+/* monitor-only tiles: not tappable, but not dimmed */
+.tile.monitor{cursor:default}
+.tile.monitor:active{transform:none}
+.ro-badge{display:inline-block;font-size:10.5px;font-weight:700;letter-spacing:.02em;padding:2px 6px;border-radius:999px;background:#24272C;color:#9BA1AA;margin-left:6px;vertical-align:1px}
+.tile.on .ro-badge{background:#D9DCE1;color:#4A4F57}
+.perm{display:flex;flex-wrap:wrap;gap:6px}
+.perm span{font-size:12px;font-weight:600;padding:4px 10px;border-radius:999px;background:#1F2227;color:#6E747D}
+.perm span.yes{background:#1A2436;color:#8FB8FF}
+.tpl-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:8px}
+.tpl{display:flex;flex-direction:column;align-items:flex-start;gap:10px;padding:12px;border-radius:16px;border:1px solid #25282D;background:#1A1C20;color:#DADDE2;font-weight:600;font-size:13.5px;cursor:pointer;text-align:left}
+.tpl.on{background:#ECEEF1;color:#141518;border-color:#ECEEF1}
+.tpl .t-ic{width:34px;height:34px}
+.sw-row{display:flex;align-items:center;gap:12px;padding:8px 0;border-top:1px solid #212429}
+.sw-row:first-of-type{border-top:0}
+.sw-row .txt{flex:1;font-size:14px}
+.sw-row .txt small{display:block;color:#9BA1AA;font-size:12.5px;margin-top:2px}
+.num-input{width:96px;min-height:40px;border-radius:12px;border:1px solid #2A2D33;background:#16181C;color:#F2F3F5;padding:0 10px;font:600 15px inherit}
+
+html{color-scheme:dark}h1,h2,p{margin:0}
+.app{height:auto;min-height:100vh;overflow:visible;flex-direction:column!important}
+.wrap{max-width:620px;gap:18px}
+.demo{direction:rtl;background:#1E2A3F;color:#CFE0FF;font-size:13px;padding:10px 16px;display:flex;gap:8px 16px;flex-wrap:wrap;align-items:center}
+.demo label{display:inline-flex;gap:6px;align-items:center;cursor:pointer;min-height:32px}
+.demo button{margin-inline-start:auto}
+.steps{display:flex;gap:6px}.steps i{flex:1;height:4px;border-radius:2px;background:#26292E}.steps i.on{background:#ECEEF1}
+.q{display:flex;flex-direction:column;gap:10px}.q+.q{margin-top:22px}
+.q b{font-size:15px}.q small{color:#9BA1AA;font-size:13px;margin-top:-6px}
+.opts{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}
+.opt{min-height:52px;text-align:left;border-radius:16px;border:1px solid #25282D;background:#1A1C20;color:#DADDE2;padding:10px 14px;font:600 14px inherit;font-family:inherit;cursor:pointer}
+.opt small{display:block;font-weight:500;font-size:12.5px;color:#9BA1AA;margin-top:2px}
+.opt.on{background:#ECEEF1;color:#141518;border-color:#ECEEF1}.opt.on small{color:#4A4F57}
+.opt:disabled,.tpl:disabled{opacity:.42;cursor:not-allowed}
+.opt:focus-visible,.tpl:focus-visible,.wire:focus-visible{outline:2px solid #8FB8FF;outline-offset:2px}
+.wire{display:flex;gap:12px;align-items:flex-start;width:100%;text-align:left;background:none;border:0;border-top:1px solid #212429;color:#F2F3F5;font:500 14px/1.45 inherit;font-family:inherit;padding:11px 8px;cursor:pointer;border-radius:10px}
+.wire.on{background:#1F2227}.wire .n{flex:none;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font-size:12px;font-weight:700;color:#0E0F12}
+.wire.done span:last-child{color:#9BA1AA;text-decoration:line-through}
+.note{border-radius:14px;background:#1C1F24;padding:12px 14px;font-size:13.5px;color:#C5CAD1;line-height:1.5}
+.note.warn{background:#2A2210;color:#FFD48A}
+.mid{display:flex;flex-direction:column;align-items:center;text-align:center;gap:12px;padding:14px 0}
+.big{width:72px;height:72px;border-radius:50%;display:grid;place-items:center;background:#26292E;color:#C5CAD1}
+.big.live{background:#F5A524;color:#2A1A00}.big.ok{background:#13261B;color:#34C759}
+.big.spinw svg{animation:spin 1.2s linear infinite}
+.row{display:flex;gap:8px;flex-wrap:wrap}.row .btn{flex:1;min-width:130px;min-height:48px}
+summary{cursor:pointer;font-weight:600;font-size:14px;min-height:32px}
+svg text{font-family:inherit}
+@media(prefers-reduced-motion:reduce){*{animation:none!important}}
+</style></head><body>
+<div class="demo"><b>نموذج للتجربة</b>
+<label><input type="checkbox" id="dOff"> العقدة لا ترد</label>
+<label><input type="checkbox" id="dFull"> لا أطراف فارغة</label>
+<button class="btn" id="dReset" style="min-height:32px;font-size:13px">من البداية</button></div>
+<div class="app"><div class="scroll"><div class="wrap" id="v"></div></div></div>
+<script>
+const I={light:'<path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/>',
+fan:'<circle cx="12" cy="12" r="1.6"/><path d="M12 10.4C11 7 11.5 3.5 14 3.5s2.5 4-2 6.9M13.6 12.5c3.4-.4 6.4 1.4 5.4 3.6s-4.6.9-5.4-3.6M10.6 12.9c-2 2.8-5.4 4-6.4 1.8s2.2-3.9 6.4-1.8"/>',
+washer:'<rect x="4" y="3" width="16" height="18" rx="2.5"/><circle cx="12" cy="13" r="4.5"/><path d="M8 6.5h.01M11 6.5h3"/>',
+tv:'<rect x="3" y="5" width="18" height="12" rx="2"/><path d="M8 21h8M12 17v4"/>',
+fridge:'<rect x="5" y="2.5" width="14" height="19" rx="2.5"/><path d="M5 10h14M9 6v2M9 13v3"/>',
+ac:'<path d="M12 2v20M4.9 6l14.2 12M19.1 6 4.9 18"/>',
+heater:'<path d="M12 2.5c3 3.2 5.5 6.3 5.5 10a5.5 5.5 0 0 1-11 0c0-2.2 1-3.9 2.3-5.4.4 1.6 1.2 2.6 2.4 3.1C11 7.6 11.2 5 12 2.5z"/>',
+pump:'<path d="M12 3s6 6.4 6 11a6 6 0 0 1-12 0c0-4.6 6-11 6-11z"/>',
+other:'<path d="M12 3v8"/><path d="M6.3 6.8a8 8 0 1 0 11.4 0"/>',check:'<path d="M20 6 9 17l-5-5"/>',back:'<path d="m15 6-6 6 6 6"/>',wait:'<path d="M12 3a9 9 0 1 0 9 9"/>'};
+const ic=(n,s=20)=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${I[n]}</svg>`;
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+// The house as it is today (docs/seed.json, seed 8): what is still free on each node
+const NODES={living:{name:"living",pins:[5,13,19,23],ina:["0x41","0x42","0x43"]},bedroom:{name:"bedroom",pins:[5,19,23],ina:["0x41","0x42","0x43"]}};
+const ROOMS={living:{name:"Living room",node:"living",temp:1},bedroom:{name:"Bedroom",node:"bedroom",temp:1},kitchen:{name:"Kitchen",node:"living"},bathroom:{name:"Bathroom",node:"bedroom"}};
+const ADDR={"0x41":"join A0 to VCC","0x42":"join A0 to SDA","0x43":"join A0 to SCL"};
+
+// ---- questions. Each device asks only what changes its wiring or its behaviour.
+const SWITCH={id:"sw",q:"Will it have a wall switch?",opts:[["yes","Yes","Works even without internet"],["no","No","Only from the app"]],def:"no"};
+const MEASURE=why=>({id:"ina",q:"Do you want its power measured?",sub:why,opts:[["yes","Yes, measure it","Needs one INA226 sensor"],["no","No, estimate it","Nothing extra to connect"]],def:"yes"});
+const DEV={
+ light:{label:"Light",w:.06,qs:[{id:"kind",q:"What kind of light is it?",opts:[["led","Small LED","Like the lights in the model"],["relay","Lamp with its own supply","Switched by a relay"]],def:"led"},SWITCH]},
+ fan:{label:"Fan",w:1,qs:[{id:"kind",q:"What turns it?",opts:[["servo","Turning servo","FS90R, like the other fans"],["mosfet","DC motor","Through a MOSFET module"]],def:"servo"},SWITCH,MEASURE("Lets the home notice when the fan gets weak or blocked.")]},
+ washer:{label:"Washer",w:1.2,fix:{kind:"servo"},qs:[MEASURE("The home needs this to know when the wash is finished.")]},
+ heater:{label:"Water heater",w:5,fix:{kind:"relay"},qs:[SWITCH,MEASURE("Heaters use the most energy, so measuring is worth it.")]},
+ pump:{label:"Water pump",w:3,fix:{kind:"relay"},qs:[SWITCH,MEASURE("Shows if the pump runs dry or gets stuck.")]},
+ tv:{label:"TV",w:3,fix:{kind:"monitor",ina:"yes"},qs:[]},
+ fridge:{label:"Fridge",w:2,fix:{kind:"monitor",ina:"yes"},qs:[]},
+ ac:{label:"Air conditioner",soon:"Needs an infrared remote. The nodes can't send that yet."},
+ other:{label:"Something else",w:2,qs:[
+  {id:"use",q:"What do you want to do with it?",opts:[["control","Turn it on and off","From the app"],["watch","Only see if it is on","It keeps its own switch"]],def:"control"},
+  {id:"kind",if:a=>a.use==="control",q:"How does it run?",opts:[["relay","Just on and off","Lamp, pump, buzzer…"],["mosfet","At different speeds or levels","Motor, LED strip…"]],def:"relay"},
+  {id:"auto",if:a=>a.use==="control",q:"May the home run it by itself?",opts:[["no","No, only me","Safest for anything that could cause harm"],["yes","Yes, when it makes sense","You choose the rules later"]],def:"no"},
+  {...SWITCH,if:a=>a.use==="control"},{...MEASURE("Otherwise the home uses a rough estimate."),if:a=>a.use==="control"}]}
+};
+let S;const fresh=()=>({step:0,dev:null,a:{},room:"living",name:"",named:false,sel:-1,done:{},test:"idle",sug:{}});S=fresh();
+const full=()=>document.getElementById("dFull").checked, off=()=>document.getElementById("dOff").checked;
+const ans=()=>{const d=DEV[S.dev];const a={...d.fix};for(const q of d.qs)if(!q.if||q.if({...S.a,...a}))a[q.id]=S.a[q.id]??q.def;if(a.use==="watch"){a.kind="monitor";a.ina="yes"}return a};
+const node=()=>NODES[ROOMS[S.room].node];
+const free=()=>full()?[]:node().pins;
+const pins=()=>{const a=ans(),f=[...free()];const r={};if(a.kind!=="monitor")r.out=f.shift();if(a.sw==="yes")r.sw=f.shift();return r};
+const need=()=>{const a=ans();return(a.kind==="monitor"?0:1)+(a.sw==="yes"?1:0)};
+const fits=r=>(full()?0:NODES[ROOMS[r].node].pins.length)>=need();
+
+// ---- wiring: parts with terminals; every terminal has its own straight wire from the left
+const K={sig:"#F5A524",v5:"#FF5A52",gnd:"#B08968",v3:"#C9A7FF",sda:"#4C8DFF",scl:"#34C759",sw:"#5FD3C4"};
+function wiring(){
+ const a=ans(),p=pins(),addr=node().ina[0],parts=[],links=[],n=DEV[S.dev].label;const G=x=>`GPIO ${x}`;
+ const m=a.ina==="yes";
+ const INA=()=>({name:`INA226 power sensor (${addr})`,t:[["IN+","5V rail",K.v5,"5V rail to IN+"],["VCC","3V3",K.v3,"3V3 to VCC"],["GND","GND",K.gnd,"GND to GND"],["SDA","GPIO 21",K.sda,"GPIO 21 to SDA"],["SCL","GPIO 22",K.scl,"GPIO 22 to SCL"]]});
+ const load=(name,pos,neg,extra=[])=>{ // a part that gets 5V, straight or through the INA226
+  if(m){parts.push(INA());
+   parts.push({name,t:[...extra,[neg,"GND",K.gnd,`GND to ${neg}`]],pos});links.push([parts.length-2,parts.length-1,K.v5,`IN− on the power sensor to ${pos}, and VBUS to IN−`,"IN−",43,"",0])}
+  else parts.push({name,t:[...extra,[pos,"5V rail",K.v5,`5V rail to ${pos}`],[neg,"GND",K.gnd,`GND to ${neg}`]]})};
+ if(a.kind==="led")parts.push({name:"LED + 220 Ω resistor",t:[["Resistor, then long leg",G(p.out),K.sig,`${G(p.out)} to the resistor, the resistor to the LED's long leg`],["Short leg","GND",K.gnd,"GND to the LED's short leg"]]});
+ if(a.kind==="servo")load(`${n} servo`,"Red wire","Brown wire",[["Orange wire",G(p.out),K.sig,`${G(p.out)} to the orange wire (signal)`]]);
+ if(a.kind==="mosfet")load("MOSFET module","V+","V−",[["Signal",G(p.out),K.sig,`${G(p.out)} to Signal`]]);
+ if(a.kind==="relay"){const own=S.dev==="light",plus=own?"Supply +":"5V rail",minus=own?"Supply −":"GND"; // supply -> (INA226) -> COM, NO -> device
+  if(m)parts.push(INA());
+  const t=[["IN",G(p.out),K.sig,`${G(p.out)} to IN`],["VCC","5V rail",K.v5,"5V rail to VCC"],["GND","GND",K.gnd,"GND to GND"]];
+  if(!m)t.push(["COM",plus,K.v5,`${own?"The lamp supply's +":"5V rail"} to COM`]);
+  parts.push({name:"Relay module",t});const k=parts.length-1;
+  parts.push({name:n,t:[["− wire",minus,K.gnd,`${own?"The lamp supply's −":"GND"} to the − wire`]],pos:"+ wire"});
+  if(m)links.push([k-1,k,K.v5,"IN− on the power sensor to COM on the relay, and VBUS to IN−","IN−",43,"COM",43]);
+  links.push([k,k+1,K.v5,"NO on the relay to the device's + wire","NO",73,"",0])}
+ if(a.kind==="monitor")load(n,"+ wire","− wire");
+ if(a.sw==="yes")parts.push({name:"Wall switch",t:[["One side",G(p.sw),K.sw,`${G(p.sw)} to one side of the switch`],["Other side","GND",K.gnd,"GND to the other side"]]});
+ const steps=[];parts.forEach(q=>{q.t.forEach(t=>{t.i=steps.length;steps.push([t[2],t[3]])});links.filter(l=>parts[l[0]]===q).forEach(l=>{l.i=steps.length;steps.push([l[2],l[3]])})});
+ return{parts,links,steps,addr,m}}
+function diagram(w){
+ let y=8,o="",pos=[];const op=i=>S.sel<0||S.sel===i?1:.16;
+ w.parts.forEach((q,k)=>{const h=30+q.t.length*30+(q.pos?26:0);pos[k]={y,h};
+  o+=`<rect x="172" y="${y}" width="158" height="${h}" rx="12" fill="#1F2227" stroke="#33363C"/><text x="184" y="${y+20}" fill="#F2F3F5" font-size="${q.name.length>22?9.5:12}" font-weight="700">${esc(q.name)}</text>`;
+  q.t.forEach((t,j)=>{const ty=y+43+j*30;o+=`<g opacity="${op(t.i)}"><rect x="6" y="${ty-11}" width="66" height="22" rx="7" fill="${t[2]}"/><text x="39" y="${ty+4}" text-anchor="middle" fill="#0E0F12" font-size="11" font-weight="700">${t[1]}</text><path d="M72 ${ty}H172" stroke="${t[2]}" stroke-width="3.5"/><circle cx="172" cy="${ty}" r="5" fill="${t[2]}"/><text x="184" y="${ty+4}" fill="#DADDE2" font-size="11">${t[0]}</text></g>`});
+  if(q.pos)o+=`<text x="318" y="${y+h-11}" text-anchor="end" fill="#DADDE2" font-size="11">${q.pos}</text>`;
+  y+=h+14});
+ w.links.forEach(l=>{const a=pos[l[0]],b=pos[l[1]],y1=a.y+l[5],y2=l[7]?b.y+l[7]:b.y+b.h-15;o+=`<g opacity="${op(l.i)}"><text x="318" y="${y1+4}" text-anchor="end" fill="#DADDE2" font-size="11">${l[4]}</text>${l[6]?`<text x="318" y="${y2+4}" text-anchor="end" fill="#DADDE2" font-size="11">${l[6]}</text>`:""}<path d="M330 ${y1}h14v${y2-y1}h-14" fill="none" stroke="${l[2]}" stroke-width="3.5"/><circle cx="330" cy="${y1}" r="5" fill="${l[2]}"/><circle cx="330" cy="${y2}" r="5" fill="${l[2]}"/></g>`});
+ return`<svg viewBox="0 0 352 ${y}" style="width:100%;max-width:470px;display:block;margin:0 auto" role="img" aria-label="Wiring drawing. The same wires are listed below."> ${o}</svg>`}
+
+// ---- suggestions: depend on the device, the answers and the sensors of the room
+function sugg(){const a=ans(),r=ROOMS[S.room],d=S.dev,l=[];const add=(id,t,s,x={})=>l.push({id,t,s,...x});
+ const off=()=>add("empty","Turn off when the room is empty","10 minutes after everyone left");
+ if(d==="light"){add("dark","Turn on when you walk in and it is dark",r===ROOMS.bathroom?"No window here, so it always counts as dark":r===ROOMS.kitchen?"Uses the light sensor of the living room":"Uses this room's light sensor");off();add("ai","Learn my habits","Ready after about 3 weeks of use")}
+ if(d==="fan"){add("temp","Follow the room temperature",r.temp?"On above 28°C, off below 26.5°C":`Not possible: the ${r.name.toLowerCase()} has no temperature sensor`,{no:!r.temp});off();add("ai","Learn my habits","Cools the room before you usually need it")}
+ if(d==="washer"){add("fin","Tell me when the wash is finished",a.ina==="yes"?"When its power drops":"Not possible without measuring its power",{no:a.ina!=="yes",isNew:1})}
+ if(d==="heater"){add("ai","Warm up before my usual time","Ready after about 3 weeks of use");off()}
+ if(d==="fridge")add("stop","Warn me if it stops","After 10 minutes without power use");
+ if(d==="tv")add("pres","Use it as a sign that someone is here","Helps the AI understand the room");
+ if(d==="other"&&a.auto==="yes"){off();add("ai","Learn my habits","Ready after about 3 weeks of use",{def:false})}
+ if(d==="other"&&a.use==="watch")add("stop","Warn me if it stops","For things that should always run",{def:false});
+ const lock={washer:"The washer never starts by itself. Only you can start it.",pump:"The pump never starts by itself. Only you can start it."}[d]||(d==="other"&&a.auto==="no"?"It never starts by itself. Only you can start it.":"");
+ return{l,lock}}
+const sugOn=s=>!s.no&&(S.sug[s.id]??s.def??true);
+const FAULT={led:["The LED is the right way round: long leg to the resistor","The resistor is in the same row as the LED leg","The wire is in GPIO {p}, not the pin beside it"],
+ servo:["The red wire gets 5V from the rail, not from the ESP32","The orange wire is in GPIO {p}","The supply, the ESP32 and the servo share GND"],
+ relay:["The small light on the relay turns on. If it does, check COM and NO","The signal wire is in GPIO {p}","The relay gets 5V, not 3V3"],
+ mosfet:["The signal wire is in GPIO {p}","V+ gets 5V from the rail","The module and the ESP32 share GND"],
+ monitor:["The device is switched on","The current really goes in at IN+ and out at IN−","VBUS is joined to IN−"]};
+
+const STEPS=["Choose","A few questions","Connect","Try it","Suggestions"];
+const head=(back=true)=>`<div style="display:flex;align-items:center;gap:10px">${back?`<button class="icon-btn" data-go="${S.step-1}" aria-label="Back">${ic("back")}</button>`:""}<h1 style="font-size:26px;font-weight:700">Add device</h1></div>
+<div><div class="muted" style="font-size:13px;margin-bottom:8px">Step ${S.step+1} of 5 · ${STEPS[S.step]}</div><div class="steps">${STEPS.map((_,i)=>`<i class="${i<=S.step?"on":""}"></i>`).join("")}</div></div>`;
+const next=(t,go,dis)=>`<button class="btn btn-light btn-block" data-go="${go}" ${dis?"disabled":""}>${t}</button>`;
+const V=[
+()=>head(false)+`<section class="card"><h2 style="font-size:18px;margin-bottom:4px">What do you want to add?</h2><p class="muted" style="font-size:13.5px;margin-bottom:14px">Pick the closest one. The next questions depend on it.</p><div class="tpl-grid">${Object.entries(DEV).map(([k,d])=>`<button class="tpl" data-dev="${k}" ${d.soon?"disabled":""}><span class="t-ic">${ic(k,18)}</span>${d.label}${d.soon?'<span class="muted" style="font-size:12px;font-weight:500">Not yet</span>':""}</button>`).join("")}</div><p class="muted" style="font-size:12.5px;margin-top:12px">Air conditioner: ${DEV.ac.soon.toLowerCase()}</p></section>`,
+()=>{const d=DEV[S.dev],a=ans(),ok=fits(S.room);return head()+`<section class="card"><div class="q"><b>Where is it?</b><div class="opts">${Object.entries(ROOMS).map(([k,r])=>`<button class="opt ${S.room===k?"on":""}" data-room="${k}" aria-pressed="${S.room===k}">${r.name}</button>`).join("")}</div>
+${ok?`<small style="margin:0">Room for ${free().length-need()} more connection${free().length-need()===1?"":"s"} on this node after this one.</small>`:`<div class="note warn">The ${node().name} node has no free pin for this. Choose another room, remove a device${a.sw==="yes"?", or leave out the wall switch":""}.</div>`}</div>
+<div class="q"><label class="field"><span>Name</span><input id="nm" maxlength="30" value="${esc(S.name)}"></label></div>
+${d.qs.filter(q=>q.id in a).map(q=>`<div class="q"><b>${q.q}</b>${q.sub?`<small>${q.sub}</small>`:""}<div class="opts">${q.opts.map(([v,t,s])=>`<button class="opt ${a[q.id]===v?"on":""}" data-q="${q.id}" data-v="${v}" aria-pressed="${a[q.id]===v}">${t}<small>${s}</small></button>`).join("")}</div></div>`).join("")}
+${a.kind==="monitor"?`<div class="q"><div class="note"><b>View only.</b> The home reads whether it is on from the power it uses, so it needs one INA226 sensor. You can't switch it from the app.</div></div>`:""}</section>${next("Show me how to connect it",2,!ok||!S.name.trim())}`},
+()=>{const w=wiring(),all=w.steps.every((_,i)=>S.done[i]);return head()+`<section class="card"><h2 style="font-size:18px;margin-bottom:4px">Connect ${esc(S.name)}</h2><p class="muted" style="font-size:13.5px;margin-bottom:14px">Unplug the 5V supply first. The left side is the <b style="color:#F2F3F5">${node().name}</b> node and the power rails.</p>${diagram(w)}
+<div style="margin-top:14px">${w.steps.map(([c,t],i)=>`<button class="wire ${S.sel===i?"on":""} ${S.done[i]?"done":""}" data-w="${i}" aria-pressed="${!!S.done[i]}"><span class="n" style="background:${c}">${S.done[i]?"✓":i+1}</span><span>${t}</span></button>`).join("")}</div>
+<p class="muted" style="font-size:12.5px;margin-top:10px">Tap a wire to see it alone. Tap it again when it is connected.</p></section>
+${w.m?`<div class="note"><b>One more thing:</b> on the power sensor, ${ADDR[w.addr]}. That gives it its own address (${w.addr}).</div>`:""}
+<div class="note warn"><b>Only 5V devices.</b> Anything on 220V needs parts made for it and an electrician.</div>
+${next(all?"All connected, try it":"I connected everything, try it",3)}`},
+()=>{const a=ans(),p=pins(),mon=a.kind==="monitor",t=S.test;let b="";
+ if(t==="wait")b=`<div class="big spinw">${ic("wait",32)}</div><h2 style="font-size:20px">Telling the ${node().name} node…</h2><p class="muted" style="font-size:14px">This can take up to a minute.</p>`;
+ if(t==="noans")b=`<div class="big" style="background:#2A2210;color:#FFB020">!</div><h2 style="font-size:20px">The ${node().name} node didn't answer</h2><p class="muted" style="font-size:14px">Nothing is lost. Check that the board has power and that its room shows Online, then try again.</p><div class="row" style="width:100%"><button class="btn btn-light" data-t="start">Try again</button><button class="btn" data-go="2">Back to the wiring</button></div>`;
+ if(t==="ask")b=`<div class="big live">${ic(S.dev,34)}</div><h2 style="font-size:20px">${mon?`Now turn ${esc(S.name)} on by hand`:`${esc(S.name)} should be on now`}</h2><p class="muted" style="font-size:14px">${mon?`The home reads <b class="num" style="color:#F2F3F5">${DEV[S.dev].w.toFixed(1)} W</b>. Does that change when you switch it?`:a.kind==="led"||a.kind==="relay"?"Is it on?":"Is it turning?"}</p><div class="row" style="width:100%"><button class="btn btn-light" data-t="${a.sw==="yes"?"sw":"ok"}">Yes, it works</button><button class="btn" data-t="bad">No</button></div>`;
+ if(t==="sw")b=`<div class="big">${ic("other",32)}</div><h2 style="font-size:20px">Flip the wall switch once</h2><p class="muted" style="font-size:14px">Did ${esc(S.name)} react?</p><div class="row" style="width:100%"><button class="btn btn-light" data-t="ok">Yes, it works</button><button class="btn" data-t="badsw">No</button></div>`;
+ if(t==="bad"||t==="badsw"){const L=t==="badsw"?["One side of the switch goes to GPIO {p}","The other side goes to GND, not to 5V","The switch is not on two holes that are already joined"]:FAULT[a.kind];
+  b=`<h2 style="font-size:20px">Let's find it</h2><p class="muted" style="font-size:14px">Most of the time it is one of these:</p><div style="width:100%;text-align:left">${L.map((x,i)=>`<div class="list-row"><span class="num muted">${i+1}</span><span>${x.replace("{p}",t==="badsw"?p.sw:p.out)}</span></div>`).join("")}</div><div class="row" style="width:100%"><button class="btn btn-light" data-t="start">Try again</button><button class="btn" data-go="2">Show the wiring</button></div>`}
+ return head()+`<section class="card"><div class="mid" aria-live="polite">${b}</div></section>`},
+()=>{const g=sugg(),a=ans(),p=pins();return head()+`<section class="card"><div style="display:flex;gap:12px;align-items:center;margin-bottom:14px"><div class="big ok" style="width:44px;height:44px;flex:none">${ic("check",22)}</div><div><h2 style="font-size:18px">${esc(S.name)} works</h2><p class="muted" style="font-size:13.5px">${g.l.length?"This is what the home can do with it. Turn off what you don't want.":"It is ready to use from the app."}</p></div></div>
+${g.l.map(s=>`<div class="sw-row"><div class="txt">${s.t} ${s.isNew?'<span class="chip" style="font-size:11px;padding:2px 8px">New</span>':""}<small>${s.s}</small></div><button class="sw ${sugOn(s)?"on":""}" data-s="${s.id}" aria-pressed="${sugOn(s)}" aria-label="${s.t}" ${s.no?"disabled":""}><span class="k"></span></button></div>`).join("")}
+${g.lock?`<div class="note" style="margin-top:12px">${g.lock}</div>`:""}</section>
+<details class="card"><summary>Advanced</summary><dl class="kv" style="padding:12px 0 0"><dt>Node</dt><dd>${node().name}</dd>${p.out!==undefined?`<dt>Output</dt><dd>GPIO ${p.out} (${a.kind==="led"?"direct":a.kind})</dd>`:""}${p.sw!==undefined?`<dt>Wall switch</dt><dd>GPIO ${p.sw}</dd>`:""}<dt>Power</dt><dd>${a.ina==="yes"?"measured, INA226 "+node().ina[0]:"estimated"}</dd><dt>Rated power</dt><dd>${DEV[S.dev].w} W</dd></dl><p class="muted" style="font-size:12.5px;margin-top:10px">In the real app these can be changed here.</p></details>${next("Finish",5)}`},
+()=>{const a=ans(),g=sugg(),on=g.l.filter(sugOn);return`<section class="card"><div class="mid"><div class="big ok">${ic("check",34)}</div><h1 style="font-size:24px">${esc(S.name)} is ready</h1><p class="muted" style="font-size:14px">${ROOMS[S.room].name}${on.length?" · "+on.map(s=>s.t.toLowerCase()).join(" · "):""}</p>
+<div style="width:170px;text-align:left"><button class="tile" id="tile"><span class="t-ic ic-${S.dev}">${ic(S.dev)}</span><span><span class="t-name" style="display:block">${esc(S.name)}${a.kind==="monitor"?'<span class="ro-badge">VIEW</span>':""}</span><span class="t-state" style="display:block">Off</span></span></button></div><div class="row" style="width:100%"><button class="btn btn-light" data-reset>Add another</button></div></div></section>`}];
+let timer;
+function draw(keep){const v=document.getElementById("v");v.innerHTML=V[S.step]();if(!keep)scrollTo(0,0)}
+function start(){S.test="wait";draw();clearTimeout(timer);timer=setTimeout(()=>{S.test=off()?"noans":"ask";if(S.step===3)draw()},1800)}
+const auto=()=>{if(!S.named)S.name=S.dev==="other"?"":`${ROOMS[S.room].name} ${DEV[S.dev].label==="TV"?"TV":DEV[S.dev].label.toLowerCase()}`};
+document.addEventListener("click",e=>{const b=e.target.closest("button");if(!b||b.disabled)return;const D=b.dataset;
+ if(b.id==="dReset"||"reset"in D){clearTimeout(timer);S=fresh();return draw()}
+ if(b.id==="tile"){if(ans().kind==="monitor")return;const o=b.classList.toggle("on");b.querySelector(".t-state").textContent=o?`On · ${DEV[S.dev].w} W`:"Off";return}
+ if(D.dev){S={...fresh(),step:1,dev:D.dev};auto();return draw()}
+ if(D.room){S.room=D.room;S.done={};S.sel=-1;auto();return draw(1)}
+ if(D.q){S.a[D.q]=D.v;S.done={};S.sel=-1;return draw(1)}
+ if(D.w){const i=+D.w;if(S.done[i]){delete S.done[i];S.sel=i}else if(S.sel===i){S.done[i]=1;const n=wiring().steps.findIndex((_,j)=>!S.done[j]);S.sel=n}else S.sel=i;return draw(1)}
+ if(D.s){const s=sugg().l.find(x=>x.id===D.s);S.sug[D.s]=!sugOn(s);return draw(1)}
+ if(D.t){if(D.t==="start")return start();if(D.t==="ok"){S.step=4;return draw()}S.test=D.t;return draw()}
+ if(D.go){clearTimeout(timer);S.step=+D.go;if(S.step===3)return start();draw()}});
+document.addEventListener("input",e=>{if(e.target.id==="nm"){S.name=e.target.value;S.named=!!S.name.trim();document.querySelector(".btn-block").disabled=!S.name.trim()||!fits(S.room)}});
+document.getElementById("dFull").onchange=()=>draw(1);
+draw();
+</script></body></html>

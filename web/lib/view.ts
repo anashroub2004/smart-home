@@ -153,11 +153,12 @@ export function presenceText(room: RoomConfig, rs: RoomState | undefined, config
   return rs?.occ ? `Motion seen · stays occupied for ${hold} min after the last motion` : `No motion${since ? `, empty for ${since}` : ""}`;
 }
 
-/** Where a room without its own light sensor gets "dark" from; null when it has one or no device needs it. */
-export function lightNote(config: HomeConfig, roomId: string): string | null {
+/** Where a room without its own light sensor gets "dark" from; null when it has one or no device needs it
+ *  (`needed` = a device that will need it is being added). */
+export function lightNote(config: HomeConfig, roomId: string, needed = false): string | null {
   const room = config.rooms[roomId];
   if ((room?.sensors ?? []).includes("lux")) return null;
-  if (!Object.values(room?.devices ?? {}).some((d) => d.rules?.on_when_dark)) return null;
+  if (!needed && !Object.values(room?.devices ?? {}).some((d) => d.rules?.on_when_dark)) return null;
   if (room.windowless) return "No window, so it always counts as dark.";
   const from = sortedRooms(config, true)
     .filter(([id, r]) => id !== roomId && (r.sensors ?? []).includes("lux"))
