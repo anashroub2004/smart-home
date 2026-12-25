@@ -115,6 +115,7 @@ export interface Thresholds {
   door_lockout_attempts: number;
   door_lockout_s?: number; // first keypad lockout; each later round doubles it
   door_lockout_max_s?: number; // longest keypad lockout (default 900) — enforced on the door node itself
+  door_alarm_after?: number; // unknown cards in a row until the red alarm (default 3)
   pir_hold_s?: number; // a PIR-only room counts as occupied this long after the last motion (Pi side)
 }
 
@@ -153,6 +154,7 @@ export type Source =
   | "rule"
   | "keypad"
   | "fingerprint"
+  | "rfid"
   | "exit_button"
   | "system";
 
@@ -334,9 +336,23 @@ export type EnergyWasteDay = Record<string, Partial<Record<WasteCause, number>>>
 
 export interface AccessEntry {
   at: number;
-  method: "fingerprint" | "keypad" | "web" | "exit_button";
+  method: "rfid" | "fingerprint" | "keypad" | "web" | "exit_button";
   ok: boolean;
-  who?: string;
+  who?: string; // the card's owner; the card number itself never leaves the home
+  photo?: string; // id in /door_photos
+}
+
+/** /door_photos/{id}: only suspicious attempts, the newest 20, at most 7 days */
+export interface DoorPhoto {
+  at: number;
+  jpg: string; // base64, at most 40 KB
+}
+
+/** /camera_live/{uid}: the app asks, the hub replies with a one-time page on the home network. No video goes through Firebase. */
+export interface CameraLive {
+  ask?: string; // random, so an old reply is never used
+  asked_at?: number;
+  reply?: { ask: string; url?: string; secs?: number; error?: "camera_offline" };
 }
 
 export interface Alert {
@@ -346,6 +362,7 @@ export interface Alert {
   where: string;
   go: "security" | "energy" | "settings" | "insights";
   lines?: string[]; // details for the full-screen critical alert
+  photos?: string[]; // ids in /door_photos, newest first, at most 3
   ack?: boolean;
 }
 

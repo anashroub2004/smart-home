@@ -20,8 +20,22 @@
       ".indexOn": ["at", "device", "kind"]
     },
 
+    "door_photos":  { ".read": "auth != null && root.child('users').child(auth.uid).child('role').val() === 'owner'", ".write": false },
+
+    "camera_live": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        "ask":      { ".write": "auth != null && auth.uid === $uid && root.child('users').child(auth.uid).child('role').val() === 'owner'", ".validate": "newData.isString() && newData.val().length <= 40" },
+        "asked_at": { ".write": "auth != null && auth.uid === $uid && root.child('users').child(auth.uid).child('role').val() === 'owner'", ".validate": "newData.val() === now" }
+      }
+    },
+
     "commands": {
       ".read": "auth != null",
+      "door_lock": {
+        ".write": "auth != null && now - auth.token.auth_time * 1000 < 60000",
+        ".validate": "newData.hasChildren(['v', 'by', 'at', 'status']) && newData.child('by').val() === auth.uid"
+      },
       "$device": {
         ".write": "auth != null",
         ".validate": "newData.hasChildren(['v', 'by', 'at', 'status'])"

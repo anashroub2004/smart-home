@@ -21,6 +21,8 @@ import type {
   AccessEntry,
   AiDecision,
   AiInsights,
+  CameraLive,
+  DoorPhoto,
   Alert,
   Command,
   DeviceConfig,
@@ -58,6 +60,8 @@ export const PATHS = {
   alerts: "alerts",
   alertAck: (id: string) => `alerts/${id}/ack`,
   prefs: "prefs",
+  doorPhoto: (id: string) => `door_photos/${id}`,
+  cameraLive: (uid: string) => `camera_live/${uid}`,
 } as const;
 
 // ---------------------------------------------------------------- generic subscription
@@ -123,6 +127,9 @@ export const useEvents = (limit = 100) => useLatest<HomeEvent>(PATHS.events, lim
 export const useAccessLog = (limit = 30) => useLatest<AccessEntry>(PATHS.accessLog, limit);
 export const useAlerts = (limit = 30) => useLatest<Alert>(PATHS.alerts, limit);
 
+export const useDoorPhoto = (id: string) => useValue<DoorPhoto>(PATHS.doorPhoto(id));
+export const useCameraLive = () => useValue<CameraLive>(PATHS.cameraLive(uid()));
+
 export function useSuggestions() {
   const live = useValue<Record<string, Suggestion>>(PATHS.suggestions);
   return { ...live, list: toList(live.data) };
@@ -187,6 +194,11 @@ export async function answerSuggestion(id: string, s: Suggestion, accept: boolea
 /** minutes = null resumes automation now. */
 export async function setAiPause(device: string, minutes: number | null) {
   await set(ref(fbDb(), PATHS.aiPause(device)), minutes ? Date.now() + minutes * 60_000 : null);
+}
+
+/** The hub answers in `reply` with the same `ask`. */
+export async function askForCamera(ask: string) {
+  await update(ref(fbDb(), PATHS.cameraLive(uid())), { ask, asked_at: serverTimestamp() });
 }
 
 export async function ackAlert(id: string) {
@@ -324,7 +336,11 @@ export function useDeviceCommand(device: string, onFail?: (why: CmdUi, error?: s
         }
       }, TIMEOUT_MS);
       try {
-        await sendCommand(device, v, opts);
+        await sendCommand(device, v, opts).catch(async () => {
+          // right after a password check the database may still hold the old sign-in for a moment
+          await new Promise((r) => setTimeout(r, 1000));
+          await sendCommand(device, v, opts);
+        });
       } catch {
         waiting.current = false;
         setUi("failed");

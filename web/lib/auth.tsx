@@ -1,7 +1,9 @@
 "use client";
 
 import {
+  EmailAuthProvider,
   onAuthStateChanged,
+  reauthenticateWithCredential,
   signInWithEmailAndPassword,
   signOut as fbSignOut,
   type User,
@@ -14,6 +16,8 @@ interface AuthCtx {
   user: User | null;
   loading: boolean;
   signIn: (email: string, password: string) => Promise<void>;
+  /** Checks the password of the signed-in account again; throws when it is wrong. */
+  confirmPassword: (password: string) => Promise<void>;
   signOut: () => Promise<void>;
 }
 
@@ -37,6 +41,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     loading,
     signIn: async (email, password) => {
       await signInWithEmailAndPassword(fbAuth(), email, password);
+    },
+    confirmPassword: async (password) => {
+      const u = fbAuth().currentUser;
+      if (!u?.email) throw new Error("not signed in");
+      await reauthenticateWithCredential(u, EmailAuthProvider.credential(u.email, password));
     },
     signOut: () => fbSignOut(fbAuth()),
   };

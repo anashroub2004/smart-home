@@ -3,7 +3,7 @@
 هذا الملف هو **المرجع الوحيد** لشكل البيانات بين: الـ Pi، المحاكي، تطبيق الويب، والذكاء الاصطناعي.
 أي تغيير هنا يجب أن ينعكس في: `web/lib/contract.ts` و `pi/firebase_writer.py` (و `pi/sim_house.py`).
 
-القاعدة: **الويب يكتب فقط في** `/commands` و `/ai_pause` و `/prefs` و `/suggestions/{id}/response` و `/alerts/{id}/ack` و `/config`.
+القاعدة: **الويب يكتب فقط في** `/commands` و `/ai_pause` و `/prefs` و `/suggestions/{id}/response` و `/alerts/{id}/ack` و `/config` و `/camera_live/{uid}` (`ask` و`asked_at` فقط).
 كل شيء آخر يكتبه الـ Pi (أو المحاكي). كل الأوقات **ms منذ 1970 (UTC)**.
 
 ## مسارات Firebase Realtime Database
@@ -24,6 +24,8 @@
 | `/ai_pause/{device}` | الويب | رقم = إيقاف الأتمتة (AI + القواعد) لهذا الجهاز حتى هذا الوقت. حذفه = استئناف |
 | `/suggestions/{id}` | Pi / الويب يرد | اقتراحات بثقة متوسطة. **الـ Pi يحذفها** بعد 15 دقيقة أو عند تغيّر الوضع (السجل يبقى في `/events`) |
 | `/access_log/{pushId}` | Pi | محاولات فتح الباب |
+| `/door_photos/{id}` | Pi | صور المحاولات المشبوهة فقط: `{ at, jpg }`، انظر "الباب بالبطاقة والكاميرا" |
+| `/camera_live/{uid}` | الويب يسأل، الـ Pi يرد | رابط مؤقت لصفحة الفيديو داخل البيت. **لا فيديو في Firebase** |
 | `/prefs` | الويب | تفضيلات الإشعارات |
 | `/users/{uid}` | يدوي | `{ role: "owner", name }` |
 
@@ -153,7 +155,7 @@
 |---|---|
 | `kind` | `device` · `door` · `motion` · `node` · `ai` · `rule` · `scene` · `alert` · `config` |
 | `group` | `manual` · `ai` · `rule` · `door` · `system` — فلتر History واللون |
-| `source` | `web` · `button` · `ai` · `rule` · `keypad` · `fingerprint` · `exit_button` · `system` |
+| `source` | `web` · `button` · `ai` · `rule` · `keypad` · `fingerprint` · `rfid` · `exit_button` · `system` |
 | `result` | `ok` · `failed` · `denied` |
 | `saved_wh` | عند الإطفاء بسبب غرفة فارغة (قاعدة أو AI) — **تقدير** لاستهلاك الساعة القادمة. يظهر في شاشة Energy (Waste stopped) |
 
@@ -282,6 +284,36 @@
 
 **الـ Pi:** كل محاولة تُحفظ في SQLite أولاً (جدول `access`) ثم تُرسل إلى `/access_log` و`/events` و`/alerts`
 (أول خطأ = `warning`، بداية كل قفل = `critical`). إن كان الإنترنت مقطوعاً تبقى في صندوق انتظار وتُرسل عند رجوعه **بوقتها الأصلي** `at`.
+
+## الباب بالبطاقة والكاميرا (2026-12-25)
+
+> الويب والقواعد جاهزان. **الـ Pi والمحاكي وعقدة الباب والكاميرا لم تُنفّذ بعد**، والـ seed ما زال يصف البصمة ولوحة الأرقام. الأسباب والقرارات: `docs/DOOR_CAMERA_PROPOSAL.md`.
+
+**البطاقة:** `home/door/event` ← `{"type":"rfid","ok":true,"card":2}`، والخطأ `{"type":"rfid","ok":false,"n":2}` (`n` = كم بطاقة مجهولة متتالية).
+`method` و`source` = `rfid`. رقم البطاقة (UID) لا يُكتب في Firebase، بل اسم صاحبها في `who`. البطاقة المعروفة تفتح دائماً، ولا قفل مؤقت.
+
+| الحدث | ما يكتبه الـ Pi |
+|---|---|
+| بطاقة مجهولة | `/access_log` (`ok: false`، `photo: "<id>"`) + تنبيه `warning` فيه `photos: ["<id>"]` |
+| `thresholds.door_alarm_after` متتالية (الافتراضي 3) | تنبيه `critical` فيه `photos` (الأحدث أولاً، 3 كحد أقصى) و`go: "security"` |
+
+**الصور:** `/door_photos/{id}` = `{ "at": 1759300000000, "jpg": "<base64>" }`. ‏JPEG ‏320×240، 40KB كحد أقصى. الـ Pi يحتفظ بآخر 20 ولمدة 7 أيام. المالك فقط يقرؤها.
+
+**المشاهدة المباشرة:** `/camera_live/{uid}`
+
+```json
+{ "ask": "9f2c…", "asked_at": 1759300000000,
+  "reply": { "ask": "9f2c…", "url": "http://192.168.1.50:8090/live?t=<token>", "secs": 60 } }
+```
+
+1. الويب يكتب `ask` (عشوائي) و`asked_at`. الـ Pi يتجاهل طلباً عمره أكثر من 15 ثانية.
+2. الـ Pi يرد بنفس `ask`، ورمز عشوائي يعمل مرة واحدة خلال `secs`. إن كانت الكاميرا مفصولة: `{ "ask": "…", "error": "camera_offline" }`.
+3. الويب يفتح الرابط في صفحة جديدة، ويقبل عنواناً داخلياً فقط (`192.168.*`، `10.*`، `172.16–31.*`، `*.local`).
+4. الـ Pi يحذف `reply` بعد انتهائه، ويوقف المشاهدة بعد 10 دقائق.
+
+**الفتح من الويب:** القاعدة على `/commands/door_lock` ترفض الأمر إن لم تُدخل كلمة مرور الحساب خلال آخر 60 ثانية (`auth.token.auth_time`).
+
+**ما يظهر في الويب** يتبع `hardware` غرفة القفل: `RFID` أو `RC522` ← البطاقات، و`ESP32-CAM` ← الكاميرا. بلا كاميرا في `/config` لا يظهر قسمها.
 
 ## SQLite على الـ Pi (مدخلات الـ AI — البيانات الخام لا تخرج من البيت)
 

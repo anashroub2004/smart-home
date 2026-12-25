@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { ackAlert, useAlerts } from "@/lib/home";
+import { DoorPhotos } from "./DoorPhotos";
 import { IWarn } from "./Icons";
 import { Md } from "./Md";
 
@@ -28,6 +29,7 @@ export function AlertOverlay() {
           <div key={i} className="num"><Md text={l} strong={{ color: "#fff" }} /></div>
         ))}
       </div>
+      {!!a.photos?.length && <DoorPhotos ids={a.photos} />}
       <div style={{ marginTop: "auto", display: "flex", flexDirection: "column", gap: 10, maxWidth: 480, width: "100%" }}>
         <button type="button" className="btn btn-danger btn-block" onClick={() => { ackAlert(a.id); router.push("/security"); }}>
           Open security
