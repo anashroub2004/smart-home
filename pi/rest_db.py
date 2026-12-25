@@ -45,7 +45,8 @@ class RestDB:
         return self._req("GET", path, **query)
 
     def put(self, path, value):
-        return self._req("PUT", path, value)
+        """value None removes the path (Firebase refuses a PUT without a body)."""
+        return self.delete(path) if value is None else self._req("PUT", path, value)
 
     def patch(self, path, value):
         return self._req("PATCH", path, value)

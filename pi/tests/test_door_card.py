@@ -10,6 +10,7 @@ sys.path[:0] = [str(ROOT / "pi"), str(ROOT)]
 from door_demo import PARTS, DoorDemo  # noqa: E402
 from firebase_writer import Writer, now_ms  # noqa: E402
 from memory_db import MemoryDB  # noqa: E402
+from rest_db import RestDB  # noqa: E402
 from security import Security  # noqa: E402
 
 CONFIG = json.loads((ROOT / "docs" / "seed.json").read_text(encoding="utf-8"))["config"]
@@ -96,6 +97,27 @@ class Demo(unittest.TestCase):
         self.assertTrue(reply["url"].startswith("http://192.168.1.9:8090/live?t="))
         self.assertTrue(self.demo.use_link(token))
         self.assertFalse(self.demo.use_link(token))
+
+    def test_expired_link_is_deleted_and_an_error_never_stops_the_house(self):
+        self.tick()
+        self.db.put("camera_live/u/ask", "a")
+        self.tick()
+        self.demo.expiring["u"] = 0
+        def broken(*_):
+            raise RuntimeError("400")
+        real, self.w.reply_camera_live = self.w.reply_camera_live, broken
+        self.tick()                                                         # must not raise
+        self.w.reply_camera_live = real
+        self.demo.expiring["u"] = 0
+        self.tick()
+        self.assertIsNone(self.db.get("camera_live/u/reply"))
+
+    def test_rest_put_none_deletes(self):
+        calls = []
+        db = RestDB(base_url="http://x", namespace="")
+        db._req = lambda method, path, body=None, **q: calls.append((method, path))
+        db.put("a/b", None)
+        self.assertEqual(calls, [("DELETE", "a/b")])
 
     def test_camera_off(self):
         self.tick()

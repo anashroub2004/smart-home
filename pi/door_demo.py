@@ -163,10 +163,16 @@ class DoorDemo:
         if now - self.polled < POLL_S:
             return
         self.polled = now
+        try:
+            self.answer_camera(now)
+        except (RuntimeError, OSError) as e:               # the camera must never stop the house
+            print(f"! door demo: camera link not answered ({e})")
+
+    def answer_camera(self, now):
         for uid, until in list(self.expiring.items()):
             if now > until:
-                self.w.reply_camera_live(uid, None)
                 del self.expiring[uid]
+                self.w.reply_camera_live(uid, None)
         asks = {uid: (v or {}).get("ask") for uid, v in self.w.get_camera_live().items()}
         if self.seen is None:                              # what was asked before we started is old
             self.seen = asks

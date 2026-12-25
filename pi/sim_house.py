@@ -812,6 +812,10 @@ class House:
         con = ai_store.connect(ROOT / "ai" / "data" / f"{name}.db")
         self.renew_simulated_history(con, ai_store, name)
         last = con.execute("SELECT MAX(ts) FROM readings").fetchone()[0]
+        if cloud and last and last > CLOCK.now():          # the real app shows the real time: never run ahead of it
+            con.execute("DELETE FROM readings WHERE ts > ?", (CLOCK.now(),))
+            con.commit()
+            last = None
         if last and last > CLOCK.now():
             # the twin ran ahead of real time last session: continue from there so the history stays in order
             CLOCK.forward(last - CLOCK.now() + 60)
@@ -1127,6 +1131,9 @@ class House:
 
     def twin_command(self, c):
         a = c.get("action")
+        if self.args.cloud and (a in ("jump", "scenario") or (a == "speed" and float(c["value"]) > 1)):
+            print(f"! {a} is off with the real Firebase: it would write times that have not come yet. Use --twin-only.")
+            return
         if a == "speed":
             CLOCK.set_speed(float(c["value"]))
         elif a == "pause":
