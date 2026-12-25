@@ -218,8 +218,10 @@ class Ingest(house_state.Listener):
                 self.dirty.add("power_w")
 
     def snapshot(self):
-        """All current values once a minute: the Recorder decides what is new (its 15-min heartbeat)."""
+        """All current values once a minute: the Recorder decides what is new (its 15-min heartbeat).
+        "alive": /home_state/updated_at moves even when no board says anything, so the app knows the hub is on."""
         with self.lock:
+            self.dirty.add("alive")
             vals = {k: v for k, v in self.house.values().items() if not self.house.is_simulated(k)}
             self.recorder.observe(vals, ts=self.clock())
 
@@ -247,7 +249,7 @@ class Ingest(house_state.Listener):
                 parts["power_w"], parts["base_w"], _ = h.power()       # the main meter, else the estimate
             nodes = {p.split("/", 1)[1]: dict(h.nodes[p.split("/", 1)[1]]) for p in dirty if p.startswith("nodes/")}
         try:
-            if parts:
+            if parts or "alive" in dirty:
                 self.w.patch_home_state(parts)
             for node, n in nodes.items():
                 self.w.set_node(node, n["online"], config_version=n["version"])

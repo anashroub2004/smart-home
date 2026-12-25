@@ -2,9 +2,10 @@
 
 import { useState } from "react";
 import { Md } from "@/components/Md";
-import { answerSuggestion, useAiInsights, useAiSchedule, useConfig, useSuggestions } from "@/lib/home";
+import { useToast } from "@/components/Toast";
+import { answerSuggestion, useAiInsights, useAiSchedule, useConfig, useHub, useSuggestions } from "@/lib/home";
 import { clock } from "@/lib/format";
-import { aiStatusText, allDevices, C, isToday, pct, topDrivers, TRUST_LEVEL, whText } from "@/lib/view";
+import { aiStatusText, allDevices, C, hubDown, isToday, pct, topDrivers, TRUST_LEVEL, whText } from "@/lib/view";
 
 const wh = (x?: number) => (x === undefined ? "—" : x < 0 ? `−${whText(-x)}` : whText(x));
 
@@ -13,10 +14,13 @@ export default function InsightsPage() {
   const { data: schedule } = useAiSchedule();
   const { list: suggestions } = useSuggestions();
   const { data: insights } = useAiInsights();
+  const hub = useHub();
+  const down = hubDown(hub);
+  const toast = useToast();
   const [expired, setExpired] = useState<Record<string, boolean>>({});
 
   const pauseH = (config?.thresholds.override_pause_min ?? 120) / 60;
-  const plan = Object.values(schedule ?? {})
+  const plan = Object.values((!down && schedule) || {})
     .filter((d) => (d.action === "schedule_on" || d.action === "keep_on") && d.title)
     .sort((a, b) => (a.time ?? "").localeCompare(b.time ?? ""));
   const sugg = suggestions.filter((s) => isToday(s.at)).slice(0, 6);
@@ -35,10 +39,14 @@ export default function InsightsPage() {
   const actText = !acts.length ? "" : pct(Math.min(...acts)) === pct(Math.max(...acts)) ? ` (now ${pct(acts[0])})` : ` (now ${pct(Math.min(...acts))} to ${pct(Math.max(...acts))})`;
   const trust = insights?.trust ?? [];
   const presence = insights?.presence;
-  const now = insights?.presence_now;
+  const now = down ? undefined : insights?.presence_now;
 
   const answer = async (id: string, s: (typeof sugg)[number], yes: boolean) => {
-    if (!(await answerSuggestion(id, s, yes))) setExpired((e) => ({ ...e, [id]: true }));
+    try {
+      if (!(await answerSuggestion(id, s, yes))) setExpired((e) => ({ ...e, [id]: true }));
+    } catch {
+      toast("Could not send it. Check your connection.");
+    }
   };
 
   return (
@@ -50,8 +58,8 @@ export default function InsightsPage() {
       {(simulated || insights?.status) && (
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: -8 }}>
           {insights?.status && (
-            <span className="tag" style={{ background: "#1F2227", color: off ? C.muted : insights.status === "ready" ? C.good : C.warn }}>
-              {off ? "AI is off" : insights.status === "ready" ? "AI active" : "AI learning"}
+            <span className="tag" style={{ background: "#1F2227", color: off || down ? C.muted : insights.status === "ready" ? C.good : C.warn }}>
+              {down ? "AI is not running" : off ? "AI is off" : insights.status === "ready" ? "AI active" : "AI learning"}
             </span>
           )}
           {simulated && (
@@ -80,7 +88,7 @@ export default function InsightsPage() {
             </div>
           );
         })}
-        {!plan.length && <div className="empty">Nothing planned right now.</div>}
+        {!plan.length && <div className="empty">{down ? "No plan while the hub is silent." : "Nothing planned right now."}</div>}
         <div className="muted" style={{ fontSize: 12.5, marginTop: 8 }}>
           A plan only runs if the sensors agree at that moment: lights wait until you walk in, fans pre-cool only when
           someone is home. Devices that use more power need more certainty{actText}.
@@ -103,8 +111,8 @@ export default function InsightsPage() {
                   <div className="muted" style={{ fontSize: 13, marginTop: 8 }}>This suggestion expired — the room changed.</div>
                 ) : !g.response ? (
                   <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
-                    <button type="button" className="btn btn-light" onClick={() => answer(g.id, g, true)}>Yes</button>
-                    <button type="button" className="btn" onClick={() => answer(g.id, g, false)}>Not now</button>
+                    <button type="button" className="btn btn-light" disabled={hub.link !== "live"} onClick={() => answer(g.id, g, true)}>Yes</button>
+                    <button type="button" className="btn" disabled={hub.link !== "live"} onClick={() => answer(g.id, g, false)}>Not now</button>
                   </div>
                 ) : (
                   <div style={{ fontSize: 13, marginTop: 8, color: accepted ? C.good : C.muted }}>

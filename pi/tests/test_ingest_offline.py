@@ -34,6 +34,12 @@ class IngestOfflineTest(unittest.TestCase):
     def events(self):
         return list((self.db.root.get("events") or {}).values())          # look inside, even "offline"
 
+    def test_the_hub_shows_it_is_on_without_any_board(self):
+        self.db.delete("home_state")
+        self.ing.snapshot()                                     # once a minute
+        self.assertTrue(self.ing.flush())
+        self.assertGreater(self.db.get("home_state/updated_at"), 0)
+
     def test_home_state_waits_and_catches_up(self):
         self.db.up = False
         self.msg("home/living/living_fan/state", json.dumps({"v": 1, "level": 70}))

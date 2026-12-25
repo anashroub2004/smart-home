@@ -5,9 +5,9 @@ import { Suspense, useMemo } from "react";
 import { DeviceTile } from "@/components/DeviceTile";
 import { occupancy } from "@/components/RoomBlock";
 import { ScreenHeader } from "@/components/ScreenHeader";
-import { useConfig, useHomeState, useNodes, useSummaries } from "@/lib/home";
+import { useConfig, useHomeState, useHub, useNodes, useSummaries } from "@/lib/home";
 import { dayKey } from "@/lib/format";
-import { C, deviceLabel, hasClimate, lightNote, luxIsEstimate, nodeUi, presenceText } from "@/lib/view";
+import { C, deviceLabel, hasClimate, hubDown, lightNote, luxIsEstimate, nodeUi, presenceText } from "@/lib/view";
 import type { Summary } from "@/lib/contract";
 
 // Static export can't pre-render /room/[id] for rooms added later, so the room id is a query param: /room?id=living
@@ -52,6 +52,7 @@ function Room() {
   const { data: config } = useConfig();
   const { data: state } = useHomeState();
   const { data: nodes } = useNodes();
+  const down = hubDown(useHub());
   const { data: sumToday } = useSummaries(id || null, dayKey());
   const { data: sumYesterday } = useSummaries(id || null, dayKey(new Date(Date.now() - 86_400_000)));
   const path = useMemo(() => tempPath(sumToday, sumYesterday), [sumToday, sumYesterday]);
@@ -62,9 +63,9 @@ function Room() {
 
   const conn = nodeUi(nodes, room.node);
   const offline = conn !== "online";
-  const rs = state?.rooms?.[id];
-  const occ = occupancy(rs, offline);
-  const occSource = conn === "never" ? "The room node has not connected yet." : offline ? "The room node stopped reporting." : presenceText(room, rs, config);
+  const rs = offline ? undefined : state?.rooms?.[id]; // an old reading must not look like a live one
+  const occ = occupancy(rs, conn);
+  const occSource = conn === "never" ? "The room node has not connected yet." : down ? "Unknown while the hub is silent." : offline ? "The room node stopped reporting." : presenceText(room, rs, config);
   const has = (k: string) => (room.sensors ?? []).includes(k);
   const metrics = [
     has("temp") && { label: "Temperature", v: rs?.temp !== undefined ? `${rs.temp.toFixed(1)}°` : "—" },
@@ -111,7 +112,7 @@ function Room() {
               <path d={path} fill="none" stroke="#ECEEF1" strokeWidth={2} vectorEffect="non-scaling-stroke" />
             </svg>
           ) : (
-            <div className="empty" style={{ height: 90 }}>Collecting data — the line appears after a few minutes.</div>
+            <div className="empty" style={{ height: 90 }}>{offline ? "No readings from the last 24 hours." : "Collecting data. The line appears after a few minutes."}</div>
           )}
           <div className="muted num" style={{ display: "flex", justifyContent: "space-between", fontSize: 11.5, marginTop: 6 }}>
             {ticks.map((t) => <span key={t}>{t}</span>)}
@@ -128,7 +129,7 @@ function Room() {
         {light && <div className="muted" style={{ fontSize: 13, marginTop: 12 }}>{light}</div>}
         <div className="muted" style={{ fontSize: 13, marginTop: 12, display: "flex", alignItems: "center", gap: 8 }}>
           <span className="dot" style={{ background: offline ? C.warn : C.good }} />
-          {`Node "${room.node}" · ${conn === "never" ? "not connected yet" : conn}`}
+          {`Node "${room.node}" · ${conn === "never" ? "not connected yet" : down ? "unknown while the hub is silent" : conn}`}
         </div>
       </section>
     </>

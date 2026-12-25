@@ -2,15 +2,16 @@
 
 import { useMemo } from "react";
 import { ICheck } from "@/components/Icons";
-import { useConfig, useEnergyDaily, useEnergyWaste, useEvents, useHomeState } from "@/lib/home";
+import { useConfig, useEnergyDaily, useEnergyWaste, useEvents, useHomeState, useHub } from "@/lib/home";
 import { clock, dayKey } from "@/lib/format";
-import { allDevices, C, isToday, WASTE_CAUSE, wattsText, whText } from "@/lib/view";
+import { allDevices, C, hubDown, isToday, WASTE_CAUSE, wattsText, whText } from "@/lib/view";
 
 const total = (d?: Record<string, number>) => Object.values(d ?? {}).reduce((a, b) => a + b, 0);
 
 export default function EnergyPage() {
   const { data: config } = useConfig();
   const { data: state } = useHomeState();
+  const down = hubDown(useHub());
   const { data: daily } = useEnergyDaily();
   const { list: events } = useEvents(400);
   const { data: wasteDay } = useEnergyWaste(dayKey());
@@ -21,7 +22,7 @@ export default function EnergyPage() {
   const now = new Date();
   const dayFrac = (now.getHours() * 60 + now.getMinutes()) / 1440;
   const yesterdaySoFar = yesterdayWh * dayFrac;
-  const diffPct = yesterdaySoFar > 0 ? Math.round(((todayWh - yesterdaySoFar) / yesterdaySoFar) * 100) : null;
+  const diffPct = yesterdaySoFar > 0 && today && !down ? Math.round(((todayWh - yesterdaySoFar) / yesterdaySoFar) * 100) : null;
 
   const waste = events.filter((e) => e.saved_wh && isToday(e.at));
   const wasteWh = waste.reduce((a, e) => a + (e.saved_wh ?? 0), 0);
@@ -83,7 +84,7 @@ export default function EnergyPage() {
               than yesterday's average pace ·{" "}
             </>
           )}
-          using <span className="num" style={{ color: "#F2F3F5", fontWeight: 700 }}>{wattsText(state?.power_w)}</span> now
+          {down ? "power now is unknown, the hub is silent" : <>using <span className="num" style={{ color: "#F2F3F5", fontWeight: 700 }}>{wattsText(state?.power_w)}</span> now</>}
         </div>
       </section>
 
@@ -101,7 +102,7 @@ export default function EnergyPage() {
               <span className="muted num">{clock(e.at)}</span>
             </div>
           ))}
-          {!waste.length && <div className="muted" style={{ fontSize: 13, marginTop: 6 }}>Nothing left running in an empty room so far today.</div>}
+          {!waste.length && <div className="muted" style={{ fontSize: 13, marginTop: 6 }}>{today ? "Nothing left running in an empty room so far today." : "No data from today yet."}</div>}
         </div>
       </section>
 
@@ -123,7 +124,7 @@ export default function EnergyPage() {
             Most: {wasted.devices.map((d) => `${d.name} ${whText(d.wh)}`).join(" · ")}
           </div>
         )}
-        {!wasted.causes.length && <div className="empty">No energy used in empty rooms today.</div>}
+        {!wasted.causes.length && <div className="empty">{today ? "No energy used in empty rooms today." : "No data from today yet."}</div>}
         <div className="muted" style={{ fontSize: 12, marginTop: 8 }}>
           Counted only while the sensors confirm that the room is empty.
         </div>

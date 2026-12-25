@@ -7,9 +7,9 @@ import { LiveCamera } from "@/components/LiveCamera";
 import { useToast } from "@/components/Toast";
 import { UnlockSheet } from "@/components/UnlockSheet";
 import type { AccessEntry } from "@/lib/contract";
-import { useAccessLog, useAlerts, useConfig, useDeviceCommand, useHomeState, useNodes } from "@/lib/home";
+import { useAccessLog, useAlerts, useConfig, useDeviceCommand, useHomeState, useHub, useNodes } from "@/lib/home";
 import { clock } from "@/lib/format";
-import { ALERT_COLOR, findLock, hubSilent, isToday, nodeUi } from "@/lib/view";
+import { ALERT_COLOR, findLock, hubDown, isToday, nodeUi } from "@/lib/view";
 
 const METHOD_WORD: Record<string, string> = { rfid: "card", fingerprint: "fingerprint", keypad: "keypad", web: "this app", exit_button: "exit button" };
 
@@ -36,6 +36,7 @@ export default function SecurityPage() {
   const { data: config } = useConfig();
   const { data: state } = useHomeState();
   const { data: nodes } = useNodes();
+  const hub = useHub();
   const { list: access } = useAccessLog(50);
   const { list: alerts } = useAlerts(40);
   const lock = findLock(config);
@@ -54,21 +55,21 @@ export default function SecurityPage() {
     return () => clearInterval(t);
   }, [lockout, state?.devices?.[lockId]?.v]);
 
-  const open = state?.devices?.[lockId]?.v === 1;
   const opening = door.ui === "pending";
   const conn = lock ? nodeUi(nodes, lock.node) : "never";
   const offline = conn !== "online";
+  const open = !offline && state?.devices?.[lockId]?.v === 1;
   const has = (part: RegExp) => (lock?.room.hardware ?? []).some((h) => part.test(h));
   const camera = has(/camera|esp32-cam/i), cards = has(/rfid|rc522/i);
   const last = state?.door?.last_open;
   const left = Math.max(0, Math.ceil((lockoutUntil - Date.now()) / 1000));
   const attempts = config?.thresholds.door_lockout_attempts ?? 5;
 
-  const title = conn === "never" ? "Not connected yet" : open ? "Unlocked" : opening ? "Unlocking…" : "Locked";
+  const title = conn === "never" ? "Not connected yet" : offline ? "Not connected" : open ? "Unlocked" : opening ? "Unlocking…" : "Locked";
   const sub = conn === "never"
     ? "The door node has not connected to the hub yet"
     : offline
-    ? "The door is not connected, so it can't be opened from here"
+    ? `${hubDown(hub) ? "The hub is silent" : "The door is offline"}, so the app can't see or open the door`
     : open
       ? `Locks again in ${openS} seconds`
       : opening
@@ -78,8 +79,8 @@ export default function SecurityPage() {
           : last
             ? `Last opened ${clock(last.at)} · ${METHOD_WORD[last.method] ?? last.method}`
             : "No one has opened it yet";
-  const bg = conn === "never" ? "#1F2227" : open || opening ? "#1E2A3F" : lockout ? "#2A1716" : "#13261B";
-  const fg = conn === "never" ? "#9BA1AA" : open || opening ? "#8FB8FF" : lockout ? "#FF8A84" : "#34C759";
+  const bg = offline ? "#1F2227" : open || opening ? "#1E2A3F" : lockout ? "#2A1716" : "#13261B";
+  const fg = offline ? "#9BA1AA" : open || opening ? "#8FB8FF" : lockout ? "#FF8A84" : "#34C759";
 
   const suspicious = alerts.filter((a) => a.go === "security" && (a.level === "critical" || a.level === "warning")).slice(0, 6);
   const when = (at: number) => (isToday(at) ? clock(at) : `${new Date(at).toLocaleDateString("en-GB", { weekday: "short" })} ${clock(at)}`);
@@ -95,14 +96,14 @@ export default function SecurityPage() {
         </div>
         <div style={{ fontSize: 22, fontWeight: 700 }}>{title}</div>
         <div className="muted num" style={{ fontSize: 14 }}>{sub}</div>
-        {!open && !opening && !offline && (
+        {!open && !opening && !offline && hub.link === "live" && (
           <button type="button" className="btn btn-light" style={{ marginTop: 6, minHeight: 46, padding: "0 22px" }} onClick={() => setConfirm(true)}>
             Unlock for {openS} seconds
           </button>
         )}
       </section>
 
-      {camera && <LiveCamera hubOnline={!!state && !hubSilent(state)} />}
+      {camera && <LiveCamera hubOnline={hub.link === "live"} />}
 
       <section className="card">
         <h2 className="h-label">Suspicious attempts</h2>
