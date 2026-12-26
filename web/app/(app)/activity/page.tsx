@@ -5,7 +5,7 @@ import { useEffect } from "react";
 import { ScreenHeader } from "@/components/ScreenHeader";
 import { useAlerts } from "@/lib/home";
 import { markActivitySeen } from "@/lib/seen";
-import { clock } from "@/lib/format";
+import { clock, HOME_TZ } from "@/lib/format";
 import { ALERT_COLOR, isToday } from "@/lib/view";
 
 const ACTION = { security: "View security", energy: "View energy", settings: "View system", insights: "View insights" };
@@ -30,7 +30,7 @@ export default function ActivityPage() {
               <Link href={`/${a.go}`} className="btn" style={{ minHeight: 34, marginTop: 8, fontSize: 13 }}>{ACTION[a.go] ?? "Open"}</Link>
             </div>
             <span className="muted num" style={{ fontSize: 13 }}>
-              {isToday(a.at) ? clock(a.at) : new Date(a.at).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}
+              {isToday(a.at) ? clock(a.at) : new Date(a.at).toLocaleDateString("en-GB", { timeZone: HOME_TZ, day: "numeric", month: "short" })}
             </span>
           </div>
         ))}

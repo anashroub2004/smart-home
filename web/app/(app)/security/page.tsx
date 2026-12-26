@@ -8,7 +8,7 @@ import { useToast } from "@/components/Toast";
 import { UnlockSheet } from "@/components/UnlockSheet";
 import type { AccessEntry } from "@/lib/contract";
 import { useAccessLog, useAlerts, useConfig, useDeviceCommand, useHomeState, useHub, useNodes } from "@/lib/home";
-import { clock } from "@/lib/format";
+import { clock, HOME_TZ } from "@/lib/format";
 import { ALERT_COLOR, findLock, hubDown, isToday, nodeUi } from "@/lib/view";
 
 const METHOD_WORD: Record<string, string> = { rfid: "card", fingerprint: "fingerprint", keypad: "keypad", web: "this app", exit_button: "exit button" };
@@ -55,7 +55,7 @@ export default function SecurityPage() {
     return () => clearInterval(t);
   }, [lockout, state?.devices?.[lockId]?.v]);
 
-  const opening = door.ui === "pending";
+  const opening = door.busy;
   const conn = lock ? nodeUi(nodes, lock.node) : "never";
   const offline = conn !== "online";
   const open = !offline && state?.devices?.[lockId]?.v === 1;
@@ -83,7 +83,7 @@ export default function SecurityPage() {
   const fg = offline ? "#9BA1AA" : open || opening ? "#8FB8FF" : lockout ? "#FF8A84" : "#34C759";
 
   const suspicious = alerts.filter((a) => a.go === "security" && (a.level === "critical" || a.level === "warning")).slice(0, 6);
-  const when = (at: number) => (isToday(at) ? clock(at) : `${new Date(at).toLocaleDateString("en-GB", { weekday: "short" })} ${clock(at)}`);
+  const when = (at: number) => (isToday(at) ? clock(at) : `${new Date(at).toLocaleDateString("en-GB", { timeZone: HOME_TZ, weekday: "short" })} ${clock(at)}`);
   const todayAccess = access.filter((a) => isToday(a.at));
 
   return (

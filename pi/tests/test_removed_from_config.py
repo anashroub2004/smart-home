@@ -36,6 +36,16 @@ class RemovedFromConfig(unittest.TestCase):
         self.h.load_config(self.cfg)
         self.assertAlmostEqual(before - self.h.power()[0], 1.5)
 
+    def test_a_broken_reading_is_ignored(self):
+        self.h.handle("home/living/temp", "24.5")
+        self.h.handle("home/living/hum", "50")
+        for bad in ("nan", "inf", "-127", "999", "abc", ""):        # a broken sensor or wire
+            self.h.handle("home/living/temp", bad)
+            self.h.handle("home/living/hum", bad)                    # was: OverflowError, the brain went deaf
+        self.h.handle("home/living/living_fan/power", '{"w": NaN}')
+        self.assertEqual((self.h.rooms["living"]["temp"], self.h.rooms["living"]["hum"]), (24.5, 50))
+        self.assertNotIn("watts", self.h.devices["living_fan"])
+
     def test_board(self):
         del self.cfg["nodes"]["door"]
         self.h.load_config(self.cfg)

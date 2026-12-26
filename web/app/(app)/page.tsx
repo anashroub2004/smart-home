@@ -2,13 +2,14 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { Clock } from "@/components/Clock";
 import { RoomBlock } from "@/components/RoomBlock";
 import { IBell, IGear, IHistory, IHouse, ILeave, IMoon, ISparkle } from "@/components/Icons";
 import { useToast } from "@/components/Toast";
-import { answerSuggestion, applyScene, useAiSchedule, useAlerts, useConfig, useHomeState, useHub, useNodes, useSuggestions } from "@/lib/home";
+import { answerSuggestion, useAiSchedule, useAlerts, useConfig, useHomeState, useHub, useNodes, useScene, useSuggestions } from "@/lib/home";
 import { useActivitySeen } from "@/lib/seen";
 import { roomStatus } from "@/lib/sensors";
-import { C, dateLine, greeting, hubDown, hubText, nodeUi, sortedRooms } from "@/lib/view";
+import { C, dateLine, greeting, hubDown, hubText, nodeUi, sortedRooms, planItems } from "@/lib/view";
 
 const SCENE_ICON: Record<string, typeof IHouse> = { home: IHouse, away: ILeave, sleep: IMoon };
 
@@ -21,6 +22,7 @@ export default function HomePage() {
   const { list: alerts } = useAlerts(30);
   const hub = useHub();
   const toast = useToast();
+  const scene = useScene(state?.scene, () => toast("The scene was not confirmed. Check your home."));
   const seen = useActivitySeen();
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
@@ -65,15 +67,14 @@ export default function HomePage() {
 
   const unread = alerts.filter((a) => a.at > seen).length;
   const topSug = live ? suggestions.find((s) => !s.response) : undefined;
-  const plan = Object.values((!down && schedule) || {})
-    .filter((d) => (d.action === "schedule_on" || d.action === "keep_on") && d.title)
-    .sort((a, b) => (a.time ?? "").localeCompare(b.time ?? ""));
+  const plan = planItems(down ? null : schedule);
   const scenes = Object.entries(config.scenes ?? {}).sort(([, a], [, b]) => (a.order ?? 0) - (b.order ?? 0));
 
   return (
     <>
       <header style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12 }}>
         <div>
+          <Clock />
           <div style={{ fontSize: 13, color: "#9BA1AA" }}>{dateLine(now)}</div>
           <h1 style={{ margin: "2px 0 0", fontSize: 30, fontWeight: 700, letterSpacing: "-0.02em" }}>{greeting(now)}</h1>
           <div className="status">
@@ -95,10 +96,11 @@ export default function HomePage() {
         <div className="scenes" role="group" aria-label="Scenes">
           {scenes.map(([id, s]) => {
             const Icon = SCENE_ICON[id] ?? IHouse;
-            const on = !down && state?.scene === id;
+            const waiting = scene.waiting === id;
+            const on = !down && (scene.waiting ? waiting : state?.scene === id);
             return (
-              <button key={id} type="button" className={on ? "scene on" : "scene"} aria-pressed={on} disabled={!live || noBoards} onClick={() => applyScene(id, s.set).catch(failed)}>
-                <Icon size={18} sw={1.9} />
+              <button key={id} type="button" className={on ? "scene on" : "scene"} aria-pressed={on} aria-busy={waiting} disabled={!live || noBoards} onClick={() => scene.apply(id, s.set)}>
+                {waiting ? <span className="spin" style={{ width: 18, height: 18, margin: 0 }} /> : <Icon size={18} sw={1.9} />}
                 {s.name}
               </button>
             );

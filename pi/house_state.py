@@ -12,6 +12,7 @@ The listener hears what changed (all methods optional, see Listener).
 Standard library only.
 """
 import json
+import math
 import time
 
 import sensor_sim
@@ -46,11 +47,17 @@ def now_ms(clock=time.time):
     return int(clock() * 1000)
 
 
+# what a room can really have: outside of it the sensor or its wire is broken (a DS18B20 without contact says -127)
+LIMITS = {"temp": (-30, 70), "hum": (0, 100), "lux": (0, 200_000)}
+
+
 def number(payload):
+    """-> None for anything that is not a real number ("nan" and "inf" too)."""
     try:
-        return float(payload)
+        v = float(payload)
     except ValueError:
         return None
+    return v if math.isfinite(v) else None
 
 
 class Listener:
@@ -93,6 +100,7 @@ class HouseState:
         self.hub = {"w": None, "at": 0.0}   # the main meter (INA226 0x44 after the 5V supply, on the bedroom node)
         self.sims = {}                      # node -> its home/<node>/sim/state (pi/sensor_sim.py)
         self.sim_keys, self.sim_rooms = set(), set()
+        self.heard = {}          # node -> its last status, also of boards /config does not have (yet)
         self.load_config(config)
 
     # ------------------------------------------------------------------ /config: what exists, which node
@@ -108,6 +116,9 @@ class HouseState:
         for node in config.get("nodes") or {}:
             self.nodes.setdefault(node, {"online": False, "version": None})
         self.forget_removed(config)
+        for node in self.nodes:                 # a new board may have connected before the hub read about it:
+            if node in self.heard:              # its "online" is said only once
+                self.on_status(node, self.heard[node])
 
     def forget_removed(self, config):
         """What the app removed from /config (a room, a device, a board, one sensor of a room) must leave the
@@ -153,6 +164,8 @@ class HouseState:
     def handle(self, topic, payload):
         """-> True when the message was about the house. Raises ValueError on a broken payload."""
         p = topic.split("/")
+        if len(p) == 3 and p[2] == "status":
+            self.heard[p[1]] = payload
         if len(p) == 3 and p[1] in self.nodes and p[2] == "status":
             self.on_status(p[1], payload)
         elif len(p) == 4 and p[1] in self.nodes and p[2:] == ["config", "ack"]:
@@ -206,7 +219,8 @@ class HouseState:
             self.l.node_status(node, online)
 
     def on_sensor(self, rid, kind, value):
-        if value is None:
+        lo, hi = LIMITS.get(kind, (-math.inf, math.inf))
+        if value is None or not lo <= value <= hi:      # a broken reading: the last good one stays
             return
         value = round(value, 1) if kind == "temp" else round(value)
         room = self.rooms[rid]
@@ -325,11 +339,11 @@ class HouseState:
         self.l.device_changed(dev, before, src, changed)
 
     def on_power(self, dev, body):
-        w = body.get("w")
+        w = number(str(body.get("w")))
         if w is None:
             return
         st, cfg = self.devices[dev], self.dev_cfg(dev)
-        st["watts"] = round(float(w), 2)
+        st["watts"] = round(w, 2)
         caps = cfg.get("caps") or {}
         if (caps.get("energy") or "none") != "none" or caps.get("power") == "read":
             self.l.reading(f"power/{dev}", st["watts"])

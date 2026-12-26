@@ -218,6 +218,32 @@ export async function applyScene(sceneId: string, setMap: Record<string, SceneVa
   );
 }
 
+/** The tapped scene is shown at once as `waiting`; it counts as on only when the hub reports it. The last tap wins. */
+export function useScene(current: string | undefined, onFail: () => void) {
+  const [waiting, setWaiting] = useState<string | null>(null);
+  const failCb = useRef(onFail);
+  failCb.current = onFail;
+  useEffect(() => {
+    if (!waiting) return;
+    if (waiting === current) return setWaiting(null);
+    const t = setTimeout(() => {
+      setWaiting(null);
+      failCb.current();
+    }, TIMEOUT_MS);
+    return () => clearTimeout(t);
+  }, [waiting, current]);
+  const apply = async (id: string, setMap?: Record<string, SceneValue>) => {
+    setWaiting(id);
+    try {
+      await applyScene(id, setMap);
+    } catch {
+      setWaiting((w) => (w === id ? null : w));
+      failCb.current();
+    }
+  };
+  return { waiting, apply };
+}
+
 /** Returns false when the suggestion was already withdrawn by the hub (expired or the room changed). Throws without a connection. */
 export async function answerSuggestion(id: string, s: Suggestion, accept: boolean): Promise<boolean> {
   await mustBeConnected();
@@ -335,6 +361,7 @@ export async function removeDevice(config: HomeConfig, room: string, id: string)
 
 export type CmdUi = "idle" | "pending" | "done" | "failed" | "timeout";
 const TIMEOUT_MS = 10_000;
+const STATE_AFTER_MS = 4_000; // the hub writes states every 2 s
 
 export function useDeviceCommand(device: string, onFail?: (why: CmdUi, error?: string) => void) {
   const [ui, setUi] = useState<CmdUi>("idle");
@@ -343,6 +370,17 @@ export function useDeviceCommand(device: string, onFail?: (why: CmdUi, error?: s
   const failCb = useRef(onFail);
   failCb.current = onFail;
   const { data } = useValue<Command>(PATHS.command(device));
+  const { data: stateAt } = useValue<number>(`${PATHS.homeState}/devices/${device}/at`);
+  const before = useRef<number | null>(null);
+  const latestAt = useRef(stateAt);
+  latestAt.current = stateAt;
+
+  // "done" can arrive a moment before the new state: stay pending until it is there, else the old state flashes
+  useEffect(() => {
+    if (ui !== "done") return;
+    const t = setTimeout(() => setUi("idle"), stateAt !== before.current ? 0 : STATE_AFTER_MS);
+    return () => clearTimeout(t);
+  }, [ui, stateAt]);
 
   useEffect(() => {
     if (!waiting.current || !data) return;
@@ -350,8 +388,9 @@ export function useDeviceCommand(device: string, onFail?: (why: CmdUi, error?: s
       waiting.current = false;
       if (timer.current) clearTimeout(timer.current);
       setUi(data.status);
-      if (data.status === "failed") failCb.current?.("failed", data.error);
-      const t = setTimeout(() => setUi("idle"), data.status === "done" ? 300 : 2500);
+      if (data.status === "done") return;
+      failCb.current?.("failed", data.error);
+      const t = setTimeout(() => setUi("idle"), 2500);
       return () => clearTimeout(t);
     }
   }, [data]);
@@ -366,6 +405,7 @@ export function useDeviceCommand(device: string, onFail?: (why: CmdUi, error?: s
   const send = useCallback(
     async (v: 0 | 1, opts: CommandOpts = {}) => {
       waiting.current = true;
+      before.current = latestAt.current;
       setUi("pending");
       if (timer.current) clearTimeout(timer.current);
       timer.current = setTimeout(() => {
@@ -391,5 +431,5 @@ export function useDeviceCommand(device: string, onFail?: (why: CmdUi, error?: s
     [device],
   );
 
-  return { ui, error: data?.error, send };
+  return { ui, busy: ui === "pending" || ui === "done", error: data?.error, send };
 }

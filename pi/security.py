@@ -245,10 +245,13 @@ class Service:
         except ValueError:
             say("!! not JSON:", msg.topic)
             return
-        if msg.topic == "home/door/event":
-            self.sec.on_door_event(body)
-        elif msg.topic.endswith("/state"):
-            self.sec.on_lock_state(body)
+        try:
+            if msg.topic == "home/door/event":
+                self.sec.on_door_event(body)
+            elif msg.topic.endswith("/state"):
+                self.sec.on_lock_state(body)
+        except Exception as e:  # noqa: BLE001 — never let one message stop the MQTT thread (the door goes deaf)
+            say("!! error on", msg.topic, f"({type(e).__name__}: {e})")
 
     def flush(self):
         """-> True when Firebase took everything."""
