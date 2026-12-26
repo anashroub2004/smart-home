@@ -133,7 +133,7 @@ button{font-family:inherit}
 .tab{flex-direction:row;justify-content:flex-start;gap:12px;font-size:14px;padding:0 14px;min-height:46px;width:100%}
 .tab.on{background:#1C1F24}
 .scroll{padding:32px 40px 40px}
-.tiles{grid-template-columns:repeat(4,minmax(0,1fr))}
+.tiles{grid-template-columns:repeat(auto-fill,minmax(118px,1fr))}
 .rooms-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:28px 24px}
 .scrim{align-items:center}
 .sheet{border-radius:26px;max-height:86%}
