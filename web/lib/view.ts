@@ -1,7 +1,7 @@
 // Turns contract data into the words and colours the design uses. No Firebase here.
 
-import type { Alert, DeviceConfig, DeviceState, EventGroup, HomeConfig, HomeState, NodeStatus, RoomConfig, RoomState } from "./contract";
-import { timeAgo } from "./format";
+import type { AiDecision, Alert, DeviceConfig, DeviceState, EventGroup, HomeConfig, HomeState, NodeStatus, RoomConfig, RoomState } from "./contract";
+import { dayKey, HOME_TZ, homeDate, timeAgo } from "./format";
 
 // ---------------------------------------------------------------- capabilities
 
@@ -225,19 +225,29 @@ export const C = {
 
 // ---------------------------------------------------------------- time words
 
+/** The AI's plan is made every 15 minutes: an item whose time came since then is due "Now" (also across midnight). */
+export function planItems(schedule: Record<string, AiDecision> | null | undefined) {
+  const min = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
+  const d = homeDate();
+  const now = d.getHours() * 60 + d.getMinutes();
+  return Object.values(schedule ?? {})
+    .filter((p) => (p.action === "schedule_on" || p.action === "keep_on") && p.title && p.time)
+    .map((p) => ({ ...p, left: ((min(p.time!) - now + 720 + 1440) % 1440) - 720 }))
+    .sort((a, b) => a.left - b.left)
+    .map((p) => ({ ...p, time: p.left <= 0 ? "Now" : p.time }));
+}
+
 export function greeting(d = new Date()): string {
-  const h = d.getHours();
+  const h = homeDate(d).getHours();
   return h < 5 ? "Good night" : h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
 }
 
 export function dateLine(d = new Date()): string {
-  return d.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" });
+  return d.toLocaleDateString("en-GB", { timeZone: HOME_TZ, weekday: "long", day: "numeric", month: "long" });
 }
 
 export function isToday(ms: number): boolean {
-  const d = new Date(ms);
-  const n = new Date();
-  return d.getFullYear() === n.getFullYear() && d.getMonth() === n.getMonth() && d.getDate() === n.getDate();
+  return dayKey(new Date(ms)) === dayKey();
 }
 
 export function minutesText(ms: number): string {

@@ -28,13 +28,13 @@ export function DeviceTile({
   offline: boolean;
 }) {
   const toast = useToast();
-  const { ui, send } = useDeviceCommand(id, () => toast(`${label} didn't respond. Nothing changed.`));
+  const { ui, busy, send } = useDeviceCommand(id, () => toast(`${label} didn't respond. Nothing changed.`));
   const sheet = useDeviceSheet();
   const press = useRef<{ timer?: ReturnType<typeof setTimeout>; long: boolean }>({ long: false });
 
   const tappable = appControllable(cfg);
   const monitor = isMonitorOnly(cfg);
-  const pending = ui === "pending";
+  const pending = busy;
   const on = state?.v === 1 && !offline;
   const cls =
     "tile" + (on ? " on" : "") + (pending ? " pending" : "") + (offline ? " off-line" : "") +

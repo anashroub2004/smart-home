@@ -125,6 +125,8 @@ class Commands:
                 st = json.loads(payload)
             except ValueError:
                 return
+            if not isinstance(st, dict):
+                return
             with self.lock:
                 self.last_state[p[2]] = st                # "before" for the next command's History line
             self.ex.answer(p[2], st)

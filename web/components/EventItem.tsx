@@ -1,7 +1,7 @@
 "use client";
 
 import type { HomeConfig, HomeEvent } from "@/lib/contract";
-import { clock } from "@/lib/format";
+import { clock, HOME_TZ } from "@/lib/format";
 import { findDevice, GROUP_BG, GROUP_COLOR, isToday } from "@/lib/view";
 import { IHand, ILockClosed, IRule, IServer, ISparkles } from "./Icons";
 
@@ -9,7 +9,7 @@ const GROUP_ICON = { manual: IHand, ai: ISparkles, rule: IRule, door: ILockClose
 
 export function eventDetails(e: HomeEvent, config: HomeConfig | null) {
   const dev = e.device ? findDevice(config, e.device) : null;
-  const when = isToday(e.at) ? `Today ${clock(e.at)}` : new Date(e.at).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" });
+  const when = isToday(e.at) ? `Today ${clock(e.at)}` : new Date(e.at).toLocaleString("en-GB", { timeZone: HOME_TZ, dateStyle: "medium", timeStyle: "short" });
   const latency = e.latency_ms == null ? "" : e.latency_ms >= 10_000 ? "timeout (10 s)" : `${(e.latency_ms / 1000).toFixed(1)} s`;
   const result =
     e.result === "failed" ? "Failed" : e.result === "denied" ? "Denied" : e.kind === "device" || e.kind === "scene" ? "Confirmed by the device" : "Done";

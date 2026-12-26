@@ -40,6 +40,14 @@ class IngestOfflineTest(unittest.TestCase):
         self.assertTrue(self.ing.flush())
         self.assertGreater(self.db.get("home_state/updated_at"), 0)
 
+    def test_a_board_that_connected_before_its_config_is_online(self):
+        self.msg("home/balcony/status", "online")               # the app added it a moment ago: not read yet
+        cfg = json.loads(json.dumps(CONFIG))
+        cfg["nodes"]["balcony"] = {"name": "Balcony board"}
+        self.ing.load_config(cfg)
+        self.assertTrue(self.ing.flush())
+        self.assertTrue(self.db.get("nodes/balcony/online"))
+
     def test_home_state_waits_and_catches_up(self):
         self.db.up = False
         self.msg("home/living/living_fan/state", json.dumps({"v": 1, "level": 70}))

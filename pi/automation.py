@@ -333,6 +333,8 @@ class Automation(house_state.Listener):
                 self.house.handle(topic, payload)
         except (ValueError, TypeError, AttributeError) as e:
             say("!! bad message", topic, payload, f"({e})")
+        except Exception as e:  # noqa: BLE001 — never let one message stop the MQTT thread (the brain goes deaf)
+            say("!! error on", topic, f"({type(e).__name__}: {e})")
 
     # ------------------------------------------------------------------ the twin's scenarios (--sim-clock only)
     def start_scenarios(self, client):

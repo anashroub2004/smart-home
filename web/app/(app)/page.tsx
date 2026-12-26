@@ -9,7 +9,7 @@ import { useToast } from "@/components/Toast";
 import { answerSuggestion, useAiSchedule, useAlerts, useConfig, useHomeState, useHub, useNodes, useScene, useSuggestions } from "@/lib/home";
 import { useActivitySeen } from "@/lib/seen";
 import { roomStatus } from "@/lib/sensors";
-import { C, dateLine, greeting, hubDown, hubText, nodeUi, sortedRooms } from "@/lib/view";
+import { C, dateLine, greeting, hubDown, hubText, nodeUi, sortedRooms, planItems } from "@/lib/view";
 
 const SCENE_ICON: Record<string, typeof IHouse> = { home: IHouse, away: ILeave, sleep: IMoon };
 
@@ -67,9 +67,7 @@ export default function HomePage() {
 
   const unread = alerts.filter((a) => a.at > seen).length;
   const topSug = live ? suggestions.find((s) => !s.response) : undefined;
-  const plan = Object.values((!down && schedule) || {})
-    .filter((d) => (d.action === "schedule_on" || d.action === "keep_on") && d.title)
-    .sort((a, b) => (a.time ?? "").localeCompare(b.time ?? ""));
+  const plan = planItems(down ? null : schedule);
   const scenes = Object.entries(config.scenes ?? {}).sort(([, a], [, b]) => (a.order ?? 0) - (b.order ?? 0));
 
   return (

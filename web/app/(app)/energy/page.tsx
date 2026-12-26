@@ -3,7 +3,7 @@
 import { useMemo } from "react";
 import { ICheck } from "@/components/Icons";
 import { useConfig, useEnergyDaily, useEnergyWaste, useEvents, useHomeState, useHub } from "@/lib/home";
-import { clock, dayKey } from "@/lib/format";
+import { clock, dayKey, HOME_TZ, homeDate } from "@/lib/format";
 import { allDevices, C, hubDown, isToday, WASTE_CAUSE, wattsText, whText } from "@/lib/view";
 
 const total = (d?: Record<string, number>) => Object.values(d ?? {}).reduce((a, b) => a + b, 0);
@@ -19,10 +19,11 @@ export default function EnergyPage() {
   const today = daily?.[dayKey()];
   const todayWh = total(today);
   const yesterdayWh = total(daily?.[dayKey(new Date(Date.now() - 86_400_000))]);
-  const now = new Date();
+  const now = homeDate();
   const dayFrac = (now.getHours() * 60 + now.getMinutes()) / 1440;
   const yesterdaySoFar = yesterdayWh * dayFrac;
-  const diffPct = yesterdaySoFar > 0 && today && !down ? Math.round(((todayWh - yesterdaySoFar) / yesterdaySoFar) * 100) : null;
+  // after 3 hours of the day: earlier one small thing gives "900% more"
+  const diffPct = dayFrac > 0.125 && yesterdaySoFar > 0 && today && !down ? Math.round(((todayWh - yesterdaySoFar) / yesterdaySoFar) * 100) : null;
 
   const waste = events.filter((e) => e.saved_wh && isToday(e.at));
   const wasteWh = waste.reduce((a, e) => a + (e.saved_wh ?? 0), 0);
@@ -31,7 +32,7 @@ export default function EnergyPage() {
     const days = [];
     for (let i = 6; i >= 0; i--) {
       const d = new Date(Date.now() - i * 86_400_000);
-      days.push({ label: i === 0 ? "Today" : d.toLocaleDateString("en-GB", { weekday: "short" }), wh: total(daily?.[dayKey(d)]), today: i === 0 });
+      days.push({ label: i === 0 ? "Today" : d.toLocaleDateString("en-GB", { timeZone: HOME_TZ, weekday: "short" }), wh: total(daily?.[dayKey(d)]), today: i === 0 });
     }
     const max = Math.max(1, ...days.map((d) => d.wh));
     return days.map((d) => ({ ...d, h: `${Math.max(4, (d.wh / max) * 100)}%` }));

@@ -5,7 +5,7 @@ import { Md } from "@/components/Md";
 import { useToast } from "@/components/Toast";
 import { answerSuggestion, useAiInsights, useAiSchedule, useConfig, useHub, useSuggestions } from "@/lib/home";
 import { clock } from "@/lib/format";
-import { aiStatusText, allDevices, C, hubDown, isToday, pct, topDrivers, TRUST_LEVEL, whText } from "@/lib/view";
+import { aiStatusText, allDevices, C, hubDown, isToday, pct, topDrivers, TRUST_LEVEL, whText, planItems } from "@/lib/view";
 
 const wh = (x?: number) => (x === undefined ? "—" : x < 0 ? `−${whText(-x)}` : whText(x));
 
@@ -20,9 +20,7 @@ export default function InsightsPage() {
   const [expired, setExpired] = useState<Record<string, boolean>>({});
 
   const pauseH = (config?.thresholds.override_pause_min ?? 120) / 60;
-  const plan = Object.values((!down && schedule) || {})
-    .filter((d) => (d.action === "schedule_on" || d.action === "keep_on") && d.title)
-    .sort((a, b) => (a.time ?? "").localeCompare(b.time ?? ""));
+  const plan = planItems(down ? null : schedule);
   const sugg = suggestions.filter((s) => isToday(s.at)).slice(0, 6);
   const m = insights?.metrics;
   const simulated = insights?.data_source && insights.data_source !== "real";

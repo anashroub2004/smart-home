@@ -21,7 +21,7 @@ import {
   useNodes,
   useSummaries,
 } from "@/lib/home";
-import { clock, dayKey } from "@/lib/format";
+import { clock, dayKey, homeDate } from "@/lib/format";
 import { appControllable, defaultLevel, deviceWatts, findDevice, isLock, isMonitorOnly, isToday, levelLabel, nodeUi, pct, topDrivers, wattsText, whText } from "@/lib/view";
 import { SourceTag } from "./EventItem";
 import { IClose } from "./Icons";
@@ -78,8 +78,8 @@ function DeviceSheet({ id, onClose }: { id: string; onClose: () => void }) {
   const bars = useMemo(() => {
     const out: { hot: boolean; label: string }[] = [];
     for (let i = 23; i >= 0; i--) {
-      const t = new Date(Date.now() - i * 3_600_000);
-      const src = t.getDate() === today.getDate() ? sumToday : sumYesterday;
+      const t = homeDate(Date.now() - i * 3_600_000);
+      const src = t.getDate() === homeDate().getDate() ? sumToday : sumYesterday;
       const hh = String(t.getHours()).padStart(2, "0");
       const hot = Object.entries(src ?? {}).some(([k, s]) => k.startsWith(hh + ":") && s.dev?.[id] === 1);
       out.push({ hot, label: `${hh}:00` });
@@ -96,7 +96,7 @@ function DeviceSheet({ id, onClose }: { id: string; onClose: () => void }) {
     const st = state?.devices?.[id];
     const conn = nodeUi(nodes, node);
     const offline = conn !== "online";
-    const pending = cmd.ui === "pending";
+    const pending = cmd.busy;
     const controllable = appControllable(cfg);
     const monitor = isMonitorOnly(cfg);
     const lock = isLock(cfg);

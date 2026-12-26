@@ -6,7 +6,7 @@ import { DeviceTile } from "@/components/DeviceTile";
 import { occupancy } from "@/components/RoomBlock";
 import { ScreenHeader } from "@/components/ScreenHeader";
 import { useConfig, useHomeState, useHub, useNodes, useSummaries } from "@/lib/home";
-import { dayKey } from "@/lib/format";
+import { clock, dayKey, homeDate } from "@/lib/format";
 import { C, deviceLabel, hasClimate, hubDown, lightNote, luxIsEstimate, nodeUi, presenceText } from "@/lib/view";
 import type { Summary } from "@/lib/contract";
 
@@ -21,7 +21,7 @@ export default function RoomPage() {
 
 /** Last 24 h of temperature → SVG path in a 300×80 box (same scale idea as the prototype). */
 function tempPath(today: Record<string, Summary> | null, yesterday: Record<string, Summary> | null) {
-  const now = Date.now();
+  const now = homeDate().getTime(); // the summaries are named in the home's time, so everything here is
   const pts: [number, number][] = [];
   const add = (src: Record<string, Summary> | null, date: Date) => {
     for (const [hhmm, s] of Object.entries(src ?? {})) {
@@ -74,7 +74,7 @@ function Room() {
   ].filter((m) => !!m);
   const light = lightNote(config, id);
   const devices = Object.entries(room.devices ?? {}).filter(([, c]) => !c.caps?.lock);
-  const ticks = [24, 18, 12, 6].map((h) => new Date(Date.now() - h * 3_600_000).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }));
+  const ticks = [24, 18, 12, 6].map((h) => clock(Date.now() - h * 3_600_000));
 
   return (
     <>
