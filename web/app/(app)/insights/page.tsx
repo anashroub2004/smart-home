@@ -129,7 +129,7 @@ export default function InsightsPage() {
 
       {trust.length > 0 && (
         <section className="card">
-          <h2 className="h-label">What it does without asking</h2>
+          <h2 className="h-label">How much it does on its own</h2>
           {trust.map((t) => {
             const lv = TRUST_LEVEL[t.level] ?? TRUST_LEVEL[0];
             const what = t.text.split(":")[0];
@@ -161,8 +161,9 @@ export default function InsightsPage() {
           </div>
         </div>
         <div className="muted" style={{ fontSize: 12.5, marginTop: 12 }}>
-          {aiOns ? <>Switched something on for you <b className="num">{aiOns}</b> times · someone came <b className="num">{stats.ai_hit ?? 0}</b> times. </> : null}
-          {answered ? <>You said yes to <b className="num">{stats.accepted ?? 0}</b> of <b className="num">{answered}</b> questions. </> : null}
+          {aiOns || answered ? "Since the start: " : null}
+          {aiOns ? <>switched something on for you <b className="num">{aiOns}</b> times · someone came <b className="num">{stats.ai_hit ?? 0}</b> times. </> : null}
+          {answered ? <>{aiOns ? "You" : "you"} said yes to <b className="num">{stats.accepted ?? 0}</b> of <b className="num">{answered}</b> questions. </> : null}
           Saved energy is an estimate for the next hour after switching off.
         </div>
       </section>
@@ -222,7 +223,7 @@ export default function InsightsPage() {
         <h2 className="h-label">How the model is doing</h2>
         <div className="big-metrics" style={{ marginTop: 4 }}>
           <div><div className="bm-v num">{m ? pct(m.within_15) : "—"}</div><div className="bm-l">Right within 15 min</div></div>
-          <div><div className="bm-v num">{m ? pct(m.exact) : "—"}</div><div className="bm-l">Right to the minute</div></div>
+          <div><div className="bm-v num">{m ? pct(m.exact) : "—"}</div><div className="bm-l">In the exact 15 minutes</div></div>
           <div><div className="bm-v num">{m ? clock(m.retrained_at) : "—"}</div><div className="bm-l">Last retrained</div></div>
         </div>
         {m?.f1 !== undefined && m?.baseline_f1 !== undefined && (

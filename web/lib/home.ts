@@ -218,6 +218,32 @@ export async function applyScene(sceneId: string, setMap: Record<string, SceneVa
   );
 }
 
+/** The tapped scene is shown at once as `waiting`; it counts as on only when the hub reports it. The last tap wins. */
+export function useScene(current: string | undefined, onFail: () => void) {
+  const [waiting, setWaiting] = useState<string | null>(null);
+  const failCb = useRef(onFail);
+  failCb.current = onFail;
+  useEffect(() => {
+    if (!waiting) return;
+    if (waiting === current) return setWaiting(null);
+    const t = setTimeout(() => {
+      setWaiting(null);
+      failCb.current();
+    }, TIMEOUT_MS);
+    return () => clearTimeout(t);
+  }, [waiting, current]);
+  const apply = async (id: string, setMap?: Record<string, SceneValue>) => {
+    setWaiting(id);
+    try {
+      await applyScene(id, setMap);
+    } catch {
+      setWaiting((w) => (w === id ? null : w));
+      failCb.current();
+    }
+  };
+  return { waiting, apply };
+}
+
 /** Returns false when the suggestion was already withdrawn by the hub (expired or the room changed). Throws without a connection. */
 export async function answerSuggestion(id: string, s: Suggestion, accept: boolean): Promise<boolean> {
   await mustBeConnected();

@@ -532,8 +532,14 @@ class House:
         self.w.patch_device(device, st)
 
     # ------------------------------------------------ commands from the web app
+    def ack(self, device, cmd, ok, error=None):
+        """Only when no newer command took its place meanwhile: that one would look done and never run."""
+        if self.w.db.get(f"commands/{device}/at") == cmd.get("at"):
+            self.w.ack_command(device, ok, error)
+
     def handle_commands(self):
-        for device, cmd in self.w.get_commands().items():
+        in_order = sorted(self.w.get_commands().items(), key=lambda c: (c[1].get("at") or 0) if isinstance(c[1], dict) else 0)
+        for device, cmd in in_order:
             if not isinstance(cmd, dict) or cmd.get("status") != "pending":
                 continue
             key = (cmd.get("at"), cmd.get("v"), cmd.get("level"), cmd.get("mode"))
@@ -541,7 +547,7 @@ class House:
                 continue
             self.seen_cmd_at[device] = key
             if device not in self.dev_cfg:
-                self.w.ack_command(device, False, "unknown device")
+                self.ack(device, cmd, False, "unknown device")
                 continue
             self.dev_cfg[device]
             scene = cmd.get("scene")
@@ -562,10 +568,11 @@ class House:
             if scene and scene != self.scene:
                 self.scene = scene
                 self.away = scene == "away"
+                self.w.patch_home_state({"scene": scene})      # at once, like commands.py on the Pi
             node = self.node_of(device)
             fail = None
             if not (self.writable(device) or self.is_lock(device)) or not self.ctrl(device).get("app", False):
-                self.w.ack_command(device, False, "This device can't be controlled from the app")
+                self.ack(device, cmd, False, "This device can't be controlled from the app")
                 continue
             if node in self.offline:
                 fail = f"No response from the {node} node"
@@ -573,7 +580,7 @@ class House:
                 fail = f"No response from the {node} node"
             if fail:
                 time.sleep(0.3)
-                self.w.ack_command(device, False, fail)
+                self.ack(device, cmd, False, fail)
                 st = self.devices[device]
                 lock = self.is_lock(device)
                 title = ("Remote unlock failed" if lock else
@@ -592,7 +599,7 @@ class House:
             else:
                 self.set_device(device, cmd["v"], cmd.get("level"), mode=cmd.get("mode"), by=cmd.get("by"),
                                 latency_ms=latency, **meta)
-            self.w.ack_command(device, True)
+            self.ack(device, cmd, True)
 
     # ------------------------------------------------ door
     def open_door(self, method, who=None, latency=None, finger=None):

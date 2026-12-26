@@ -63,10 +63,6 @@ export default function EnergyPage() {
     return rows.sort((a, b) => b.wh - a.wh).map((r) => ({ ...r, pct: `${(r.wh / max) * 100}%` }));
   }, [config, today]);
 
-  const withEnergy = (kind: string) => allDevices(config).filter((d) => d.cfg.caps?.energy === kind).map((d) => d.label.toLowerCase());
-  const measured = withEnergy("ina");
-  const estimated = withEnergy("estimate");
-
   return (
     <>
       <h1 style={{ margin: 0, fontSize: 28, fontWeight: 700 }}>Energy</h1>
@@ -153,11 +149,6 @@ export default function EnergyPage() {
             <span className="num" style={{ width: 64, textAlign: "right" }}>{whText(b.wh)}</span>
           </div>
         ))}
-        <div className="muted" style={{ fontSize: 12, marginTop: 8 }}>
-          {measured.length > 0 && <>Measured by INA226 sensors: {measured.join(", ")}. </>}
-          {estimated.length > 0 && <>Estimated from the rated power: {estimated.join(", ")}. </>}
-          The hub, nodes and sensors are the whole home minus these devices, or an estimate while the main meter is silent.
-        </div>
       </section>
     </>
   );
