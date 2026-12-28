@@ -29,6 +29,7 @@ import json
 import sys
 import threading
 import time
+import traceback
 from pathlib import Path
 
 try:
@@ -46,7 +47,7 @@ import house_state  # noqa: E402
 import house_words  # noqa: E402
 import mqtt_auth  # noqa: E402
 from firebase_writer import Writer  # noqa: E402
-from outbox import Outbox, read_config, start_config  # noqa: E402
+from outbox import Outbox, keep_config, start_config  # noqa: E402
 from ai import store  # noqa: E402
 from ai import settings as AIS  # noqa: E402
 
@@ -348,23 +349,35 @@ class Ingest(house_state.Listener):
 
     def check_config(self):
         """The app (Add device, Settings) changed /config: reload it and send the nodes their new part."""
-        cfg = read_config(self.w, self.con, quiet=True)          # kept in SQLite for a start without internet
+        try:
+            cfg = self.w.get_config()
+        except Exception:  # noqa: BLE001 — no internet: the next check
+            return
+        if cfg:
+            with self.lock:                                      # self.con belongs to the MQTT + main threads too
+                keep_config(self.con, cfg)                       # for a start without the internet
         if cfg and cfg.get("version") != self.config.get("version"):
             say(f"/config changed: v{self.config.get('version')} -> v{cfg.get('version')}")
             self.load_config(cfg)
             self.send_configs()
 
     def sender(self, stop):
-        """All Firebase traffic, away from the house's own work: a slow or missing internet never holds it up."""
+        """All Firebase traffic, away from the house's own work: a slow or missing internet never holds it up.
+        Many History lines waiting go out in turns of FLUSH_S, so what the house is NOW never waits behind them."""
         last_cfg = time.time()
         while not stop.is_set():
-            ok = self.flush()
-            ok = self.out.flush() and ok
-            ok = self.send_energy() and ok
-            if time.time() - last_cfg >= CONFIG_EVERY_S and not self.args.memory:
-                self.check_config()
-                last_cfg = time.time()
-            stop.wait(FLUSH_S if ok else RETRY_S)
+            try:
+                ok = self.flush()
+                ok = self.out.flush(max_s=FLUSH_S) and ok
+                ok = self.send_energy() and ok
+                if time.time() - last_cfg >= CONFIG_EVERY_S and not self.args.memory:
+                    last_cfg = time.time()
+                    self.check_config()
+            except Exception:  # noqa: BLE001 — this thread must never die: the app would freeze without a word
+                say("!! error in the sender, it goes on:\n" + traceback.format_exc())
+                ok = False
+            if not (ok and self.out.more):
+                stop.wait(FLUSH_S if ok else RETRY_S)
 
 
 def open_firebase(args):

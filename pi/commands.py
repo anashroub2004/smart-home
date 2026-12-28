@@ -77,6 +77,7 @@ class Commands:
         self.sim = clock                                        # hub_clock.SharedClock with --sim-clock
         self.clock = clock.now if clock else time.time
         self.lock = threading.Lock()
+        self.sql = threading.Lock()     # self.con: the MQTT, /commands and main threads all write to it
         self.client = None
         self.online = {}        # node -> True / False (from home/<node>/status, retained)
         self.seen = {}          # device -> key of the last command taken, so a command runs once
@@ -90,6 +91,11 @@ class Commands:
         with self.lock:
             self.config = config
             self.index = house_words.device_index(config)
+
+    def record(self, rows):
+        """What the AI learns from (SQLite "readings")."""
+        with self.sql:
+            store.write(self.con, rows)
 
     def node_of(self, dev):
         return self.config["rooms"][self.index[dev][0]].get("node")
@@ -244,7 +250,7 @@ class Commands:
             return
         self.scene = scene
         self.w.patch_home_state({"scene": scene})
-        store.write(self.con, [(int(self.clock()), "mode/away", 1.0 if scene == "away" else 0.0)])
+        self.record([(int(self.clock()), "mode/away", 1.0 if scene == "away" else 0.0)])
 
     # ------------------------------------------------------------------ the end of a command
     def finish(self, dev, job, state):
@@ -259,7 +265,7 @@ class Commands:
                              device=dev, room=rid, node=job["node"], by=cmd.get("by"), by_label=meta["by_label"],
                              why="Remote unlock, confirmed in the app", short=meta["short"],
                              change="Locked → Unlocked → Locked", latency_ms=latency, tags=["door", "manual"])
-            store.write(self.con, [(int(self.clock()), "door/entry", 1.0)])     # someone was let in
+            self.record([(int(self.clock()), "door/entry", 1.0)])     # someone was let in
         else:
             before = job["before"]
             what = "turned on" if state.get("v") else "turned off"
@@ -275,7 +281,7 @@ class Commands:
                              to={k: state[k] for k in ("v", "level", "mode") if state.get(k) is not None},
                              latency_ms=latency, tags=meta["tags"])
             # manual control (app, scene, an approved suggestion): the AI keeps its hands off this device
-            store.write(self.con, [(int(self.clock()), f"override/{dev}", 1.0)])
+            self.record([(int(self.clock()), f"override/{dev}", 1.0)])
         say(f"{dev}: done in {latency} ms")
 
     def fail(self, dev, job, why):
@@ -299,7 +305,8 @@ class Commands:
             say("!! cannot read /config:", e)
             return
         if cfg:
-            keep_config(self.con, cfg)
+            with self.sql:
+                keep_config(self.con, cfg)
         if cfg and cfg.get("version") != self.config.get("version"):
             say(f"/config changed: v{self.config.get('version')} -> v{cfg.get('version')}")
             self.load_config(cfg)
