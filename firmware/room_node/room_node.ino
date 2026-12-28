@@ -8,7 +8,7 @@
 // Fixed on the board (firmware/WIRING.md, the node's reserved_pins in docs/seed.json):
 //   DHT11 4, LD2410C RX2 16 / TX2 17, FC-51 of the radar room 18, FC-51 of the other room 34 (3V3!), I2C 21/22.
 //   Light sensor found by its address (BH1750 0x23 or TSL2561 0x39), or an MH LDR module (photoresistor) on its
-//   AO -> GPIO35 when the room's hardware says "LDR". INA226 0x44 = the main meter (whole house).
+//   AO -> GPIO35 when the room's hardware says "LDR". MAIN_METER = the whole house.
 // From /config: each device's hw {"out": relay|servo|pwm, "pin", "button", "ina"}.
 //
 // Sensor simulation (pi/sensor_sim.py, docs/contract.md): on home/<node>/sim the Pi chooses what a room's sensors
@@ -34,8 +34,12 @@
 #define PIN_SDA      21
 #define PIN_LDR      35    // MH LDR module AO (analog). ADC1 only: ADC2 pins do not read while Wi-Fi is on. VCC 3V3!
 #define PIN_SCL      22
-#define MAIN_METER   0x44
-#define SHUNT_MAIN   0.01  // R010 on the main meter
+// The two INA226 of the bedroom node sit in each other's place on our mockup (2026-12-28): the module soldered as 0x45
+// is on the 5V supply (main meter), the one soldered as 0x44 is on the washer. /config still says washer = 0x45, so
+// inaOf() below reads the washer from 0x44. Modules back in their places: only MAIN_METER -> 0x44.
+#define MAIN_METER   0x45
+#define WASHER_SWAP  0x44  // where a device that /config puts on MAIN_METER's address really is
+#define SHUNT_MAIN   0.1   // main meter: one R100 (reads up to 0.8 A = 4 W). Two R100 in parallel = 0.05, one R010 = 0.01
 #define SHUNT_DEV    0.1   // R100 on the devices' INA226
 
 const uint32_t SENSOR_EVERY_MS = 5000;    // read the sensors
@@ -134,11 +138,35 @@ uint16_t reg16(uint8_t a, uint8_t reg, bool le = false) {
   uint8_t b0 = Wire.read(), b1 = Wire.read();
   return le ? (b1 << 8) | b0 : (b0 << 8) | b1;
 }
-float inaWatts(uint8_t a, float shunt) {
-  if (!i2cHas(a)) return NAN;
+uint8_t inaOf(int ina) { return ina == MAIN_METER ? WASHER_SWAP : ina; }
+
+// Power = the average since the last report, not one instant: an SG90 draws current only while it turns (a fraction of
+// a second), so one 1 ms sample every 5 s nearly always missed it. inaSample() collects about 100 samples of 8 ms per
+// report, inaWatts() turns them into watts and starts the next period.
+// Leave the chip's own averaging off: with 64 averages our 0x44 module adds 16384 to every reading (25 V, "10 W").
+const uint16_t INA_CONFIG = 0x41FF;               // no averaging, 8.2 ms conversions, shunt + bus continuous
+const uint32_t INA_SAMPLE_MS = 47;                // not a multiple of the servo's 20 ms pulse, so it sees every part of it
+struct InaSum { float vv = 0; uint16_t n = 0; } inaSum[16];                    // by address, 0x40..0x4F
+
+void inaSetup(uint8_t a) {
+  Wire.beginTransmission(a); Wire.write(0x00); Wire.write(INA_CONFIG >> 8); Wire.write(INA_CONFIG & 0xFF); Wire.endTransmission();
+}
+void inaSample(uint8_t a) {
+  if (a < 0x40 || a > 0x4F || !i2cHas(a)) return;
   float busV = reg16(a, 0x02) * 0.00125;
   float shuntV = (int16_t)reg16(a, 0x01) * 0.0000025;
-  return max(0.0f, busV * shuntV / shunt);
+  inaSum[a - 0x40].vv += busV * shuntV;
+  inaSum[a - 0x40].n++;
+}
+float inaWatts(uint8_t a, float shunt) {          // NAN = this part does not answer
+  if (a < 0x40 || a > 0x4F) return NAN;
+  InaSum& s = inaSum[a - 0x40];
+  if (!s.n) inaSample(a);
+  if (!s.n) return NAN;
+  float w = max(0.0f, s.vv / s.n / shunt);
+  s = InaSum();
+  if (i2cHas(a) && reg16(a, 0x00) != INA_CONFIG) inaSetup(a);                  // it lost its power for a moment
+  return w;
 }
 
 int ldrMilliVolts() {                     // average of 16 reads: the ADC is noisy
@@ -570,12 +598,21 @@ void readSensors() {
   }
 }
 
+void samplePower() {
+  uint8_t addr[MAX_DEV]; int n = 0;
+  xSemaphoreTake(mtx, portMAX_DELAY);
+  for (int i = 0; i < nDev; i++) if (devs[i].ina >= 0 && (devs[i].energy == "ina" || devs[i].monitor)) addr[n++] = inaOf(devs[i].ina);
+  xSemaphoreGive(mtx);
+  for (int i = 0; i < n; i++) inaSample(addr[i]);
+  inaSample(MAIN_METER);
+}
+
 void readPower() {
   for (int i = 0; i < nDev; i++) {
     Dev d;
     xSemaphoreTake(mtx, portMAX_DELAY); d = devs[i]; xSemaphoreGive(mtx);
     float w = NAN;
-    if (d.ina >= 0 && (d.energy == "ina" || d.monitor)) w = inaWatts(d.ina, SHUNT_DEV);
+    if (d.ina >= 0 && (d.energy == "ina" || d.monitor)) w = inaWatts(inaOf(d.ina), SHUNT_DEV);
     else if (d.energy == "estimate") w = d.v ? d.watts * (d.nSteps && d.level >= 0 ? d.level : 100) / 100.0 : 0;
     if (isnan(w)) continue;
     // send when it moved by more than 5 % (and 0.05 W), or every minute
@@ -599,6 +636,7 @@ void setup() {
   pinMode(PIN_MOTION1, INPUT); pinMode(PIN_MOTION2, INPUT);
   Wire.begin(PIN_SDA, PIN_SCL);
   Wire.setClock(50000);                            // long I2C cables in the mockup: slower = safer
+  for (uint8_t a = 0x40; a <= 0x4F; a++) if (i2cHas(a)) inaSetup(a);           // the modules keep an old config over a reset
   luxBegin();
   Serial.print("I2C found:");
   for (uint8_t a = 1; a < 127; a++) if (i2cHas(a)) Serial.printf(" 0x%02X", a);
@@ -635,7 +673,8 @@ void loop() {
   netPoll();
   publishStates();
   simTick();
-  static uint32_t tRead = 0;
+  static uint32_t tRead = 0, tPower = 0;
+  if (millis() - tPower >= INA_SAMPLE_MS) { tPower = millis(); samplePower(); }
   if (readNow || millis() - tRead >= SENSOR_EVERY_MS) {
     tRead = millis(); readNow = false;
     readSensors();
