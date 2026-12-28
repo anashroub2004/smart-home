@@ -8,8 +8,10 @@ Local first (the Pi services): the house never waits for the internet.
 Used by security.py (table "access") and mqtt_ingest.py (table "outbox") — docs/contract.md "SQLite".
 """
 import json
+import sqlite3
 import threading
 import time
+import traceback
 from pathlib import Path
 
 SEED = Path(__file__).resolve().parents[1] / "docs" / "seed.json"
@@ -24,13 +26,23 @@ def say(*parts):
         print(time.strftime("%H:%M:%S"), *parts, flush=True)
 
 
+def own_connection(con):
+    """A second connection to con's file. The sender thread must not share the service's connection: two threads that
+    write + commit on one connection break each other's transaction ("not an error", "cannot commit"), and on
+    2026-12-28 a fast series of wall presses killed the sender that way. An in-memory database stays shared (tests)."""
+    path = next((p for _, name, p in con.execute("PRAGMA database_list") if name == "main"), "")
+    return sqlite3.connect(path, check_same_thread=False, timeout=30) if path else con
+
+
 class Outbox:
     """Writer calls kept in SQLite until Firebase took them: out.log_event(...) is Writer.log_event(...) later."""
 
     def __init__(self, con, writer, clock=time.time, table="outbox"):
-        self.con, self.w, self.clock, self.table = con, writer, clock, table
-        self.lock = threading.Lock()
+        self.con, self.w, self.clock, self.table = own_connection(con), writer, clock, table
+        con = self.con
+        self.lock = threading.Lock()          # around every use of self.con
         self.down = False                     # Firebase could not be reached the last time
+        self.more = False                     # the last flush(max_s) stopped with lines still waiting
         con.execute(f"CREATE TABLE IF NOT EXISTS {table} (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER, "
                     "kind TEXT, data TEXT, sent INTEGER DEFAULT 0)")
         con.commit()
@@ -49,14 +61,20 @@ class Outbox:
         return lambda *a, **k: self.add(kind, *a, **k)
 
     def pending(self):
-        return self.con.execute(f"SELECT COUNT(*) FROM {self.table} WHERE sent = 0").fetchone()[0]
+        with self.lock:
+            return self.con.execute(f"SELECT COUNT(*) FROM {self.table} WHERE sent = 0").fetchone()[0]
 
-    def flush(self):
-        """Send what is waiting, oldest first. Stops at the first failure (the internet is down) and keeps the rest."""
+    def flush(self, max_s=None):
+        """Send what is waiting, oldest first. Stops at the first failure (the internet is down) and keeps the rest;
+        with max_s also after that many seconds (self.more = lines still wait), so the caller can do other work."""
+        self.more, started = False, time.monotonic()
         with self.lock:
             rows = self.con.execute(f"SELECT id, at, kind, data FROM {self.table} WHERE sent = 0 ORDER BY id").fetchall()
         sent = 0
         for rid, at, kind, data in rows:
+            if max_s is not None and sent and time.monotonic() - started >= max_s:
+                self.more = True
+                break
             d = json.loads(data)
             kw = {**d["k"], **({"at": at} if kind in WITH_TIME else {})}
             try:
@@ -130,16 +148,20 @@ class LocalFirstWriter:
 
     def sender(self, stop):
         while not stop.is_set():
-            ok = self.out.flush()
-            if ok and self.down:
-                try:
-                    self.w.db.get("config/version")              # a tiny read: is Firebase back?
+            try:
+                ok = self.out.flush()
+                if ok and self.down:
+                    try:
+                        self.w.db.get("config/version")          # a tiny read: is Firebase back?
+                        self.down = False
+                        say("Firebase back")
+                    except Exception:  # noqa: BLE001
+                        ok = False
+                elif ok:
                     self.down = False
-                    say("Firebase back")
-                except Exception:  # noqa: BLE001
-                    ok = False
-            elif ok:
-                self.down = False
+            except Exception:  # noqa: BLE001 — this thread must never die: the app would freeze without a word
+                say("!! error in the sender, it goes on:\n" + traceback.format_exc())
+                ok = False
             stop.wait(1.0 if ok else self.retry_s)
 
     def start_sender(self):
