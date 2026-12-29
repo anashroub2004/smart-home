@@ -1,7 +1,8 @@
 """Draws rooms/room_*.png, one picture per room: python firmware/wiring/rooms.py (rsvg-convert, or Chrome / Edge).
 
 The boards are drawn as they sit in the hub: living = USB at the bottom, bedroom = USB at the top (pins upside down).
-Pins and addresses must match docs/seed.json and firmware/WIRING.md."""
+Pins must match docs/seed.json and firmware/WIRING.md. One exception: the washer meter is the 0x44 module and the main
+meter the 0x45 one (they sit in each other's place on our mockup; room_node.ino inaOf() knows it, /config says 0x45)."""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from draw import *
@@ -255,7 +256,7 @@ def bedroom():
     meaning(p, 40, 240, 350, "TOP half", [
         "! Light sensor VCC → 3.3V only", "! (5V would kill D35)", "Light sensor AO → D35, DO empty", "! FC-51 VCC → 3.3V only",
         "! Radar VCC → 5V", "Radar TX → D16, RX → D17", "! LED long leg (+) →", "resistor → D26", "! Servo RED → INA226 IN−",
-        "Switch: one leg → pin,", "other leg → GND", "On D21 / D22: INA226 0x40, 0x45", "(washer) and 0x44 (main meter)"])
+        "Switch: one leg → pin,", "other leg → GND", "On D21 / D22: INA226 0x40, 0x44", "(washer) and 0x45 (main meter)"])
     connections(p, 1150, [[RADAR, t_sw("FAN switch", "D32")],
                           [t_fc("FC-51 bedroom motion", "D18"), t_led("Bedroom LED", "D26"), t_ina("INA226 0x40 (fan)", "servo red")],
                           [DHT, t_sw("LIGHT switch", "D33")],
@@ -268,8 +269,8 @@ def bathroom():
     p = page(1700, "BATHROOM → top ESP32 (USB-C)",
              "Same board as the bedroom (USB at the TOP). Lamp, its switch, door sensor, washing machine + its meter.")
     e = board(p, "bedroom", {"D13", "D14", "D27", "D34", "D21", "D22"})
-    m = servo_meter(p, e, "D13", 1450, 200, "Washer servo", "cable 16 · grey", 1560, 900, "0x45", "Washer power meter",
-                    "A0 bridged to VCC → 0x45 · ALE: empty")
+    m = servo_meter(p, e, "D13", 1450, 200, "Washer servo", "cable 16 · grey", 1560, 900, "0x44", "Washer power meter",
+                    "A1 bridged to VCC → 0x44 · ALE: empty")
     toggle(p, e, "D14", 1750, 330, "LIGHT switch", "bathroom · cable 17", "A")
     lamp(p, e, "D27", 1910, 330, "Bathroom LED", "cable 15 · beige")
     motion(p, e, "D34", 2080, 300, "FC-51 = bathroom MOTION", "cable 14 · brown")
@@ -277,10 +278,10 @@ def bathroom():
     meaning(p, 60, 160, 700, "TOP half (bedroom board)", [
         "! FC-51 VCC → 3.3V only, never 5V", "! Washer servo RED → INA226 IN−, not to 5V", "! LED: long leg (+) → resistor → D27",
         "Switch: either leg → D14, other leg → GND", "Washer has NO switch: app / AI only",
-        "Washer meter = 0x45: after the A0 bridge our board's A1 reads high",
-        "Main meter (0x44) is not in a room → hub picture"])
-    connections(p, 1160, [[t_servo("Washer servo", "D13", "0x45")],
-                          [t_sw("Bathroom LIGHT switch", "D14"), t_ina("INA226 0x45 (washer)", "washer servo red")],
+        "! Washer meter = the module with the A1 pad soldered (0x44)",
+        "Main meter (A0 pad, 0x45) is not in a room → hub picture"])
+    connections(p, 1160, [[t_servo("Washer servo", "D13", "0x44")],
+                          [t_sw("Bathroom LIGHT switch", "D14"), t_ina("INA226 0x44 (washer)", "washer servo red")],
                           [t_led("Bathroom LED", "D27")], [t_fc("FC-51 bathroom motion", "D34")]])
     return p
 

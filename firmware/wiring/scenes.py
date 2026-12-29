@@ -103,7 +103,7 @@ def motors(node, servos):
     p, esp, R = frame(node, 3, "MOTORS + POWER METERS",
                       "Servo motors. Each servo gets its 5V THROUGH an INA226 power meter.  Match pin NAMES.",
                       used, ex, 1960, 2355)
-    scl_y, sda_y = 1140, 1166
+    sda_y, scl_y = 1140, 1166
     xs = [1000, 560]
     inas = []
     for (name, gpio, cable, addr, meter, note), sx in zip(servos, xs):
@@ -117,7 +117,7 @@ def motors(node, servos):
         p.wire([sv["+5V"], ina["IN−"]], "5V")
         p.wire([ina["VCC"], (ina["VCC"][0], R["3V3"])], "3V3")
         p.wire([ina["GND"], (ina["GND"][0], R["GNDT"])], "GND")
-        p.wire([ina["VBUS"], (ina["VBUS"][0], ina["VBUS"][1] - 22), (ina["IN−"][0], ina["VBUS"][1] - 22)], "5V")
+        p.wire([ina["VBS"], ina["IN−"]], "5V")
         p.wire([ina["IN+"], (ina["IN+"][0], ina["IN+"][1] - 22), (bx + 345, ina["IN+"][1] - 22), (bx + 345, R["5V"])], "5V")
 
     far = min(i["SCL"][0] for i in inas)
@@ -132,7 +132,7 @@ def motors(node, servos):
     p.wire([cap["-"], (cap["-"][0], R["GNDB"])], "GND")
     legend(p, 1950, 260, ["! Servo RED (+) -> INA226 IN−, NOT to 5V",
                           "! INA226 IN+ -> 5V rail",
-                          "INA226 VBUS joined to its own IN−",
+                          "INA226 VBS joined to its own IN−",
                           "Servo: brown GND, red +, orange SIG",
                           *node["bus"],
                           "INA226 ALE: empty",
@@ -160,23 +160,23 @@ def hub_power():
     rb = breadboard(p, 40, 1200, 1090, "BEDROOM breadboard")
     rl = breadboard(p, 1170, 1200, 1190, "LIVING ROOM breadboard", right=True)
     ps = psu(p, 1100, 140)
-    m = ina226(p, 760, 520, "0x44", "MAIN METER: whole house", pins=("VCC", "GND", "SDA", "SCL", "ALE", "IN+", "IN−", "VBUS"),
-               shunt="R010")
-    p.t(920, 668, "A1 bridged to VCC = 0x44 · shunt R010 (0.01Ω)", size=13, fill="#b71c1c", weight="bold", layer="top")
+    # on our mockup the main and washer modules sit in each other's place (WIRING.md, room_node.ino MAIN_METER)
+    m = ina226(p, 800, 520, "0x45", "MAIN METER: whole house", "the module with the A0 pad soldered to VCC", down=True)
+    pin_y = m["IN+"][1]
     # 5V path: supply + -> IN+ -> (shunt) -> IN- -> bedroom 5V rail -> bridge -> living 5V rail
-    p.wire([ps["+"], (ps["+"][0], 420), (m["IN+"][0], 420), m["IN+"]], "5V")
-    p.wire([m["VBUS"], (m["VBUS"][0], 508), (m["IN−"][0], 508)], "5V")
-    p.wire([m["IN−"], (m["IN−"][0], 478), (1098, 478), (1098, rb["5V"])], "5V")
+    p.wire([ps["+"], (ps["+"][0], 420), (760, 420), (760, pin_y + 32), (m["IN+"][0], pin_y + 32), m["IN+"]], "5V")
+    p.wire([m["VBS"], m["IN−"]], "5V")
+    p.wire([m["IN−"], (m["IN−"][0], rb["5V"])], "5V")
     p.wire([(1112, rb["5V"]), (1200, rl["5V"])], "5V")
     p.wire([ps["-"], (ps["-"][0], rl["GNDB"])], "GND")
     p.wire([(1112, rb["GNDB"]), (1200, rl["GNDB"])], "GND")
     p.wire([(160, rb["GNDT"]), (160, rb["GNDB"])], "GND")
     p.wire([(1320, rl["GNDT"]), (1320, rl["GNDB"])], "GND")
     # main meter: 3.3V + GND from the bedroom rails, I2C to the bedroom ESP32
-    p.wire([m["VCC"], (m["VCC"][0], 505), (745, 505), (745, rb["3V3"])], "3V3")
-    p.wire([m["GND"], (m["GND"][0], 488), (725, 488), (725, rb["GNDT"])], "GND")
-    p.wire([B["D21"], (m["SDA"][0], B["D21"][1]), m["SDA"]], "SDA")
-    p.wire([B["D22"], (m["SCL"][0], B["D22"][1]), m["SCL"]], "SCL")
+    p.wire([m["VCC"], (m["VCC"][0], rb["3V3"])], "3V3")
+    p.wire([m["GND"], (m["GND"][0], rb["GNDT"])], "GND")
+    p.wire([B["D21"], (665, B["D21"][1]), (665, pin_y + 88), (m["SDA"][0], pin_y + 88), m["SDA"]], "SDA")
+    p.wire([B["D22"], (692, B["D22"][1]), (692, pin_y + 62), (m["SCL"][0], pin_y + 62), m["SCL"]], "SCL")
     # each ESP32: 3V3 -> its own 3.3V rail, GND -> GND, VIN -> 5V (final only: dashed)
     for E, r in ((B, rb), (L, rl)):
         x0 = E["3V3"][0]
@@ -186,12 +186,14 @@ def hub_power():
     p.wire([L["VIN"], (L["VIN"][0] - 25, L["VIN"][1]), (L["VIN"][0] - 25, rl["5V"])], "5V", dash=True)
     p.t(225, 1160, "VIN: final only", size=13, anchor="end", fill="#b71c1c", weight="bold", layer="top")
     p.t(1725, 1160, "VIN: final only", size=13, anchor="end", fill="#b71c1c", weight="bold", layer="top")
-    legend(p, 1240, 690, ["! ONE 5V source: the supply, via the meter",
+    legend(p, 1262, 690, ["! ONE 5V source: the supply, via the meter",
+                          "! A0 module here, A1 module = washer",
                           "! Dashed VIN: only with USB unplugged",
                           "Testing on laptop USB: remove both VIN",
                           "Main meter I2C -> BEDROOM ESP32",
                           "5V + GND bridged between the 2 boards",
-                          "3.3V rails are NOT bridged"], w=390)
+                          "3.3V rails are NOT bridged",
+                          "Main meter reads up to 4 W (R100)"], w=390)
     return p
 
 save(hub_power(), "0_hub_power")
@@ -204,7 +206,7 @@ save(lights(BED, leds=[("Bedroom LED", "D26", "cable 11 · purple"), ("Bathroom 
                       ("Bathroom light switch", "D14", "cable 17 · white")]),
      "bedroom_2_lights_switches")
 save(motors(BED, [("Bedroom fan servo", "D25", "cable 12 · magenta", "0x40", "Power meter: bedroom fan", None),
-                  ("Washer servo", "D13", "cable 16 · grey", "0x45", "Power meter: washer", "A0 bridged to VCC")]),
+                  ("Washer servo", "D13", "cable 16 · grey", "0x44", "Power meter: washer", "A1 bridged to VCC")]),
      "bedroom_3_motors")
 save(sensors(LIV, True, "FC-51 living", "FC-51 kitchen motion",
              {"light": "cable 03 · yellow", "radar": "cable 01 · red", "dht": "cable 02 · orange",

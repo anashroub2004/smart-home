@@ -215,14 +215,26 @@ def fc51(p, x, y, cable, name="FC-51 (bathroom door)"):
     return header(p, ["VCC", "GND", "OUT"], x + 22, y + 133, 33, above_labels=False)
 
 
-def ina226(p, x, y, addr, what, pins=("VCC", "GND", "SCL", "SDA", "ALE", "VBUS", "IN−", "IN+"), shunt="R100"):
+INA_PINS = ("VCC", "GND", "SDA", "SCL", "ALE", "VBS", "IN−", "IN+")     # our blue module, turned so the pins are on top
+
+
+def ina226(p, x, y, addr, what, note=None, down=False):
+    """down: the module as you read it, pins at the bottom (IN+ on the left); else turned, pins on top."""
     w = 320
-    p.r(x, y, w, 110, "#6a3d9a", "#40206a", rx=6, sw=2)
+    if down:
+        p.t(x + w / 2, y - 34, what, size=16, fill="#1a237e", weight="bold", layer="top")
+        p.t(x + w / 2, y - 14, note or "", size=13, fill="#b71c1c", weight="bold", layer="top")
+        p.r(x, y, w, 110, "#1e5fa8", "#0d3d73", rx=6, sw=2)
+        p.r(x + 22, y + 14, 60, 22, "#212121", rx=2)
+        p.t(x + 52, y + 30, "R100", size=12, fill="#fff")
+        p.t(x + 200, y + 31, f"INA226  {addr}", size=16, fill="#fff", weight="bold")
+        return header(p, INA_PINS[::-1], x + 26, y + 94, 38)
+    p.r(x, y, w, 110, "#1e5fa8", "#0d3d73", rx=6, sw=2)
     p.r(x + 130, y + 50, 60, 22, "#212121", rx=2)
-    p.t(x + 160, y + 66, shunt, size=12, fill="#fff")
+    p.t(x + 160, y + 66, "R100", size=12, fill="#fff")
     p.t(x + 160, y + 96, f"INA226  {addr}", size=14, fill="#fff", weight="bold")
     p.t(x + w / 2, y + 128, what, size=14, fill="#1a237e", weight="bold", layer="top")
-    return header(p, list(pins), x + 26, y + 16, 38, above_labels=False)
+    return header(p, INA_PINS, x + 26, y + 16, 38, above_labels=False)
 
 
 def servo(p, x, y, name, cable):
