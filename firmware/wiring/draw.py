@@ -302,6 +302,30 @@ def switch(p, x, y, name, cable):
     return pins
 
 
+def rc522(p, x, y, cable, name="RFID-RC522 card reader"):
+    """Turned so its pin names read the right way up: pins at the bottom, SDA on the left."""
+    title(p, x + 170, y - 34, name, cable)
+    p.r(x, y, 340, 144, "#1a3f9c", "#0d2560", rx=8, sw=2)
+    for i in range(3):
+        p.r(x + 24 + i * 7, y + 10 + i * 7, 292 - i * 14, 74 - i * 14, "none", "#5c7fd6", rx=10, sw=2)
+    p.t(x + 170, y + 53, "RFID-RC522", size=16, fill="#fff", weight="bold")
+    p.r(x + 153, y + 90, 30, 22, "#111", rx=2)
+    p.r(x + 24, y + 92, 44, 18, "#cfd8dc", "#90a4ae", rx=9)
+    return header(p, ["SDA", "SCK", "MOSI", "MISO", "IRQ", "GND", "RST", "3.3V"], x + 23, y + 128, 42, above_labels=False)
+
+
+def pushbutton(p, x, y, name, cable):
+    """Push button (closes only while pressed): two legs that are NOT joined, on opposite corners."""
+    title(p, x, y - 40, name, cable)
+    p.r(x - 32, y, 64, 60, "#37474f", "#000", rx=5, sw=2)
+    p.c(x, y + 30, 19, "#e53935", "#8e1b18", sw=2)
+    pins = {}
+    for n, dx in (("A", -22), ("B", 22)):
+        p.r(x + dx - 3, y + 60, 6, 24, "#cfd8dc", "#90a4ae", sw=1)
+        pins[n] = (x + dx, y + 86)
+    return pins
+
+
 def capacitor(p, x, y):
     p.r(x - 18, y, 36, 56, "#1e3a8a", "#0b1f52", rx=8, sw=2)
     p.r(x + 6, y, 10, 56, "#cfd8dc")

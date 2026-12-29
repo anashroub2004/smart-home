@@ -1,14 +1,16 @@
-"""Draws rooms/room_*.png, one picture per room: python firmware/wiring/rooms.py (rsvg-convert, or Chrome / Edge).
+"""Draws rooms/room_*.png, one picture per room: python firmware/wiring/rooms.py [door] (rsvg-convert, or Chrome / Edge).
 
 The boards are drawn as they sit in the hub: living = USB at the bottom, bedroom = USB at the top (pins upside down).
 Pins must match docs/seed.json and firmware/WIRING.md. One exception: the washer meter is the 0x44 module and the main
-meter the 0x45 one (they sit in each other's place on our mockup; room_node.ino inaOf() knows it, /config says 0x45)."""
+meter the 0x45 one (they sit in each other's place on our mockup; room_node.ino inaOf() knows it, /config says 0x45).
+The door's pins are the ones in firmware/door_node/door_node.ino."""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from draw import *
 
 BX, BW, P = 1050, 300, 46
-NODES = {"living": ("LIVING ROOM", "micro-USB · ESP32 #1", False), "bedroom": ("BEDROOM", "USB-C · ESP32 #2", True)}
+NODES = {"living": ("LIVING ROOM", "micro-USB · ESP32 #1", False), "bedroom": ("BEDROOM", "USB-C · ESP32 #2", True),
+         "door": ("FRONT DOOR", "micro-USB · ESP32 #3", False)}
 TAGS = {"3V3": ("3.3V", 46), "GND": ("GND", 38), "5V": ("5V", 30)}
 
 
@@ -286,5 +288,37 @@ def bathroom():
     return p
 
 
-for name, pic in (("room_1_living", living), ("room_2_kitchen", kitchen), ("room_3_bedroom", bedroom), ("room_4_bathroom", bathroom)):
-    save(pic(), f"rooms/{name}")
+def door():
+    p = page(1400, "FRONT DOOR → its own ESP32 (micro-USB)",
+             "USB at the bottom. Each wire ends in the hole beside the pin with that name. The camera is a separate board: no wire to this one.")
+    e = board(p, "door", {"D34", "D33", "D25", "D23", "D22", "D19", "D18", "D5"})
+    sv = servo(p, 300, 250, "Door BOLT servo (SG90)", "inside · moves the wooden bolt")
+    p.wire([sv["SIG"], (sv["SIG"][0], e["D25"][1]), e["D25"]], "SIG")
+    tag(p, sv["+5V"], "5V", d=90)
+    tag(p, sv["GND"], "GND", "left", 34)
+    bt = pushbutton(p, 680, 290, "EXIT button", "inside, next to the door")
+    p.wire([bt["B"], (bt["B"][0], e["D33"][1]), e["D33"]], "SIG")
+    tag(p, bt["A"], "GND", d=36)
+    motion(p, e, "D34", 830, 190, "FC-51 = somebody at the door", "outside, facing the visitor")
+    rf = rc522(p, 1560, 56, "outside, next to the door")
+    for pin, to, role in (("SDA", "D5", "SDA"), ("SCK", "D18", "SCL"), ("MOSI", "D23", "SIG"), ("MISO", "D19", "TX"), ("RST", "D22", "RX")):
+        p.wire([rf[pin], (rf[pin][0], e[to][1]), e[to]], role)
+    tag(p, rf["GND"], "GND", d=420)
+    tag(p, rf["3.3V"], "3V3", d=420)
+    p.t(rf["IRQ"][0], rf["IRQ"][1] + 46, "empty", size=12, fill="#9e9e9e", layer="top")
+    meaning(p, 1500, 720, 840, "door's breadboard", [
+        "! RC522 → 3.3V only, never 5V", "! FC-51 VCC → 3.3V only, never 5V", "Servo RED → 5V (no power meter on the door)",
+        "Exit button: one leg → D33, the other → GND", "! GND of the 5V adapter joined to GND of this board",
+        "D26 stays free: a buzzer later"])
+    connections(p, 1140, [[("RC522 card reader (1)", [("SDA", "D5"), ("SCK", "D18"), ("MOSI", "D23"), ("MISO", "D19")])],
+                          [("RC522 card reader (2)", [("IRQ", "empty"), ("GND", "GND"), ("RST", "D22"), ("3.3V", "! 3.3V only")])],
+                          [("Bolt servo (SG90)", [("orange", "D25"), ("brown", "GND"), ("red", "5V (VIN row)")]),
+                           ("EXIT button", [("leg 1", "D33"), ("leg 2", "GND")])],
+                          [t_fc("FC-51 at the door", "D34"), ("ESP32 power", [("VIN", "5V adapter +"), ("GND", "5V adapter −")])]])
+    return p
+
+
+for name, pic in (("room_1_living", living), ("room_2_kitchen", kitchen), ("room_3_bedroom", bedroom), ("room_4_bathroom", bathroom),
+                  ("room_5_door", door)):
+    if len(sys.argv) < 2 or any(a in name for a in sys.argv[1:]):
+        save(pic(), f"rooms/{name}")

@@ -29,7 +29,7 @@ firmware/
   room_node/
     room_node.ino          # واي فاي + MQTT + LWT، config من الـ Pi ومن الذاكرة، الأجهزة، المفاتيح، الحساسات، الطاقة
     secrets.example.h      # انسخه إلى secrets.h واملأه — secrets.h لا يدخل git (.gitignore)
-  door_node/               # لاحقاً، عند وصول قطع الباب (المنطق جاهز في pi/door_guard.py)
+  door_node/               # الباب: RC522 + قفل SG90 + زر خروج + FC-51 (التوصيل والفحص: WIRING.md القسم 9)
 ```
 
 **التثبيت والرفع (Arduino IDE 2):**
