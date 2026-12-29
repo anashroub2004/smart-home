@@ -85,7 +85,7 @@ class Listener:
         """A node runs this /config version."""
 
     def door_event(self, ev):
-        """home/door/event: fingerprint / keypad / exit_button."""
+        """home/door/event: rfid / fingerprint / keypad / exit_button."""
 
     def hub_power(self, w):
         """home/hub/power: the main meter measured the whole house (watts)."""

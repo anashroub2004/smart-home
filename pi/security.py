@@ -9,6 +9,7 @@ writes down what happened and tells the owner (docs/contract.md "Door security")
            {"type": "keypad", "ok": false, "locked": true}               -> refused during the lockout (logged)
            {"type": "rfid", "ok": true, "card": 1} | {"ok": false, "n": 2} -> known card | photo + alert, 3 = red
            {"type": "fingerprint", "ok": true, "id": 1}                  -> /access_log + History + last_open
+    node:  home/entrance/pir 1  (the FC-51 outside)                      -> nobody opened within 5 s: "visitor"
     node:  home/entrance/door_lock/state {"v": 1, "src": "web"}          -> last_open (the app's unlock;
                                                                             commands.py logs that one)
 
@@ -49,6 +50,8 @@ from ai import settings as AIS  # noqa: E402
 FLUSH_S = 1.0             # the outbox is sent every second ...
 RETRY_S = 10.0            # ... or every 10 s while Firebase cannot be reached
 CONFIG_EVERY_S = 30.0     # /config is re-read (thresholds, fingerprint names)
+VISITOR_S = 5.0           # default for thresholds.door_visitor_s: time to hold a card before "somebody is at the door"
+JUST_OPENED_S = 30.0      # motion this soon after the door opened = the person who just came in or went out
 
 PRINT_LOCK = threading.Lock()
 
@@ -75,6 +78,9 @@ class Security:
         self.door = {"lockout_until": 0}      # /home_state/door
         self.dirty = False                    # self.door changed and is not in Firebase yet
         self.warned = False                   # the yellow alert went out since the last correct open
+        self.motion = False                   # the FC-51 outside sees somebody
+        self.visitor_at = None                # since when somebody stands there and has not opened yet
+        self.opened_at = -1e12
         self.load_config(config)
 
     def load_config(self, config):
@@ -127,8 +133,41 @@ class Security:
             with self.lock:
                 self.opened("web", "Owner", history=False, access=False)
 
+    def on_motion(self, value, retained=False):
+        """home/<lock room>/pir: 1 while the FC-51 outside sees somebody (and 30 s after). Not a room of the house:
+        nobody is "home" because of it. A retained 1 (this service just started) is not a new visitor."""
+        seen = str(value).strip() == "1"
+        with self.lock:
+            new, self.motion = seen and not self.motion, seen
+            if new and not retained and self.clock() - self.opened_at >= JUST_OPENED_S:
+                self.visitor_at = self.clock()
+
+    def tick(self):
+        """Somebody came to the door and did not open it in time -> a notice, with a photo when there is a camera."""
+        with self.lock:
+            if self.visitor_at is None or self.clock() - self.visitor_at < float(self.th.get("door_visitor_s", VISITOR_S)):
+                return
+            self.visitor_at = None
+            photo = self.photo()
+            self.out.log_event("motion", "door", "Somebody at the front door", "system", "Door sensor", **self.where(),
+                               by_label="Visitor", short="No card shown", why="The FC-51 outside the door sees somebody",
+                               change="No change", tags=["door", "security"])
+            self.out.push_alert("info", "Somebody is at the front door", "Front door · door is locked", "security",
+                                photos=[photo] if photo else None)
+            say("door: somebody is outside")
+
+    def photo(self):
+        """-> its id in /door_photos, or None (no camera / it did not answer)"""
+        at = self.now_ms()
+        jpg = self.take_photo() if self.take_photo else None
+        if not jpg:
+            return None
+        self.out.put_door_photo(f"p{at}", jpg, at)
+        return f"p{at}"
+
     # ---- what happened
     def opened(self, method, who=None, finger=None, latency=None, history=True, access=True):
+        self.opened_at, self.visitor_at = self.clock(), None
         if access:
             self.out.log_access(method, True, who)
         if history:
@@ -147,11 +186,9 @@ class Security:
     def unknown_card(self, n):
         """A yellow alert with a photo each time; every `door_alarm_after` in a row, the red alarm. No lockout."""
         limit = int(self.th.get("door_alarm_after", 3))
-        at, photo = self.now_ms(), None
-        jpg = self.take_photo() if self.take_photo else None
-        if jpg:
-            photo = f"p{at}"
-            self.out.put_door_photo(photo, jpg, at)
+        self.visitor_at = None                            # this alert already says that somebody is there
+        photo = self.photo()
+        if photo:
             self.card_photos = [photo, *self.card_photos][:3]
         self.out.log_access("rfid", False, **({"photo": photo} if photo else {}))
         self.out.log_event("door", "door", "Unknown card at the front door", "rfid", "Card", result="denied",
@@ -237,9 +274,13 @@ class Service:
         client.subscribe("home/door/event", qos=1)
         if self.sec.lock_id:
             client.subscribe(f"home/{self.sec.lock_room}/{self.sec.lock_id}/state", qos=1)
+            client.subscribe(f"home/{self.sec.lock_room}/pir", qos=0)    # QoS 0: an old visitor must not arrive late
         say("connected to MQTT", f"{self.args.host}:{self.args.port}")
 
     def on_message(self, client, userdata, msg):
+        if msg.topic == f"home/{self.sec.lock_room}/pir":
+            self.sec.on_motion(msg.payload.decode("utf-8", "replace"), msg.retain)
+            return
         try:
             body = json.loads(msg.payload.decode("utf-8", "replace") or "{}")
         except ValueError:
@@ -325,6 +366,7 @@ def main():
     try:
         while True:
             now = time.time()
+            svc.sec.tick()
             if now - last["flush"] >= (RETRY_S if svc.out.down else FLUSH_S):
                 svc.flush()
                 last["flush"] = now

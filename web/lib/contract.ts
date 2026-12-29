@@ -116,6 +116,7 @@ export interface Thresholds {
   door_lockout_s?: number; // first keypad lockout; each later round doubles it
   door_lockout_max_s?: number; // longest keypad lockout (default 900) — enforced on the door node itself
   door_alarm_after?: number; // unknown cards in a row until the red alarm (default 3)
+  door_visitor_s?: number; // somebody at the door this long without a known card = "visitor" notice (default 5)
   pir_hold_s?: number; // a PIR-only room counts as occupied this long after the last motion (Pi side)
 }
 
@@ -342,7 +343,7 @@ export interface AccessEntry {
   photo?: string; // id in /door_photos
 }
 
-/** /door_photos/{id}: only suspicious attempts, the newest 20, at most 7 days */
+/** /door_photos/{id}: only suspicious attempts and visitors, the newest 20, at most 7 days */
 export interface DoorPhoto {
   at: number;
   jpg: string; // base64, at most 40 KB

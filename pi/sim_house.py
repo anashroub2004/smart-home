@@ -619,7 +619,7 @@ class House:
         self.security.opened(method, who, finger, history=False)     # access log + last_open; History below
         words = house_words.door_open_words(method, who, finger)
         self.set_device(self.lock_id, 1, source=method, group="door", kind="door",
-                        change="Locked → Unlocked → Locked (5 s)", latency_ms=latency or random.randint(150, 700),
+                        change=f"Locked → Unlocked → Locked ({self.open_s():g} s)", latency_ms=latency or random.randint(150, 700),
                         tags=["door"] + (["manual"] if method == "web" else []), **words)
         if method in ("fingerprint", "keypad", "web", "rfid"):
             self.door_entry_at = CLOCK.now()
@@ -627,7 +627,10 @@ class House:
                 self.ai_safe(self.ai.recorder.event, "door/entry")
         elif method == "exit_button":
             self.door_exit_at = CLOCK.now()
-        self.lock_at = CLOCK.now() + 5
+        self.lock_at = CLOCK.now() + self.open_s()
+
+    def open_s(self):
+        return float((self.caps(self.lock_id).get("lock") or {}).get("open_s", 5))
 
     def card(self, known):
         """A card at the reader, as the door node will report it (home/door/event, type rfid)."""

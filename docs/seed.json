@@ -8,7 +8,7 @@
   "config": {
     "schema": 3,
     "version": 2,
-    "seed": 8,
+    "seed": 9,
     "home_name": "My Studio",
     "nodes": {
       "living": {
@@ -48,21 +48,15 @@
       "door": {
         "name": "Front door node",
         "reserved_pins": [
-          4,
           5,
-          13,
-          14,
-          16,
-          17,
           18,
           19,
-          21,
+          22,
           23,
           25,
           26,
-          27,
-          32,
-          33
+          33,
+          34
         ],
         "i2c": []
       }
@@ -342,10 +336,10 @@
         "hidden": true,
         "sensors": [],
         "hardware": [
-          "R503 fingerprint",
-          "4x4 keypad",
+          "RC522 RFID",
           "SG90 servo (lock)",
-          "Buzzer"
+          "FC-51 motion (front door)",
+          "Exit button"
         ],
         "devices": {
           "door_lock": {
@@ -354,7 +348,7 @@
             "template": "lock",
             "caps": {
               "lock": {
-                "open_s": 5
+                "open_s": 10
               },
               "energy": "none"
             },
@@ -368,7 +362,7 @@
             "rules": {},
             "hw": {
               "out": "servo",
-              "pin": 18
+              "pin": 25
             },
             "watts": 0
           }

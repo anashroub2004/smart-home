@@ -187,8 +187,8 @@ class Ingest(house_state.Listener):
                          tags=["system", "node"])
 
     def door_event(self, ev):
-        """A person came in (fingerprint / PIN): the AI's door/entry. Access log + alerts are security.py."""
-        if ev.get("ok") and ev.get("type") in ("fingerprint", "keypad"):
+        """A person came in (card / fingerprint / PIN): the AI's door/entry. Access log + alerts are security.py."""
+        if ev.get("ok") and ev.get("type") in ("rfid", "fingerprint", "keypad"):
             self.recorder.event("door/entry", ts=self.clock())
             say("door", f"entry ({ev.get('type')})")
 
