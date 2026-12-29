@@ -406,7 +406,7 @@ class Automation(house_state.Listener):
 
     def door_event(self, ev):
         """For the AI's "someone is home": a door entry counts until someone goes out through the door."""
-        if ev.get("ok") and ev.get("type") in ("fingerprint", "keypad"):
+        if ev.get("ok") and ev.get("type") in ("rfid", "fingerprint", "keypad"):
             self.door_entry_at = self.clock()
         elif ev.get("type") == "exit_button":
             self.door_exit_at = self.clock()

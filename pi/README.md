@@ -92,7 +92,7 @@ python pi/run_scenarios.py forgot_light guard_hit  # بعضها
 
 ### الباب (اختبر الأمان)
 
-في كونسول `fake_nodes.py`: `pin wrong` خمس مرات ← قفل 60 ث، `pin ok` أثناء القفل يُرفض، `finger 1` يفتح ويصفّر، `door` يعرض حالة الحارس.
+في كونسول `fake_nodes.py`: `card 1` يفتح، و`card wrong` ثلاث مرات ← إنذار أحمر، و`visitor 1` ← تنبيه بعد 5 ث. القطع القديمة: `pin wrong` خمس مرات ← قفل 60 ث، `pin ok` أثناء القفل يُرفض، `finger 1` يفتح ويصفّر، `door` يعرض حالة الحارس.
 ذاكرة الباب الدائمة: `pi/.flash/door.json` (احذفه لإعادة ضبط المصنع). اختبارات: `python -m unittest discover -s pi/tests`
 
 ## العقد الوهمية وحدها

@@ -30,7 +30,7 @@ What each node does (topics from docs/contract.md):
     home/<room>/<device>/power       {"w": 2.9} — what the INA226 would measure
     home/<room>/<device>/set         <- from the Pi: switch / level / mode
     home/<node>/config               <- from the Pi (retained): this node's part of /config -> config/ack
-    home/door/event                  {"type": "fingerprint" | "keypad" | "exit_button", "ok": .., "id": ..},
+    home/door/event                  {"type": "rfid" | "fingerprint" | "keypad" | "exit_button", "ok": .., "id" / "card": ..},
                                      {"ok": false, "n": 3}, {"ok": false, "locked": true}, {"type": "lockout", ..}
     home/door/open                   <- from the Pi: open the door (the app's "unlock")
 
@@ -313,7 +313,7 @@ class AhmedWorld:
 
     def person_came_home(self):
         if self.door():
-            self.door().door_event("fingerprint", True, 1)
+            self.door().door_event("rfid" if self.door().has_cards() else "fingerprint", True, 1)
 
     def end_hands_off(self, rid):
         for dev in (self.config["rooms"].get(rid, {}).get("devices") or {}):
@@ -462,6 +462,7 @@ class FakeNode:
         elif msg.topic == "home/door/open":
             if self.guard:
                 self.guard.opened_remotely()                # the owner in the app: opens even during a lockout
+                self.bad_cards = 0
             self.open_lock(src=body.get("src") or "web")
         elif msg.topic.endswith("/set"):
             dev = msg.topic.split("/")[2]
@@ -569,9 +570,23 @@ class FakeNode:
         self.lock_open_until = time.time() + open_s
         self.publish_state(dev, src)
 
+    def has_cards(self):
+        """The door of this /config has a card reader (seed 9), not the fingerprint sensor and the keypad."""
+        return any("RC522" in h for rc in self.rooms.values() for h in rc.get("hardware") or [])
+
+    def card_event(self, ok, card=None):
+        """RC522 (firmware/door_node): a known card always opens; unknown ones are counted, with no lockout."""
+        self.bad_cards = 0 if ok else getattr(self, "bad_cards", 0) + 1
+        ev = {"type": "rfid", "ok": True, "card": card or 1} if ok else {"type": "rfid", "ok": False, "n": self.bad_cards}
+        self.publish("home/door/event", json.dumps(ev), force=True)
+        if ok:
+            self.open_lock(src="rfid")
+
     def door_event(self, kind, ok, finger_id=None):
         """Fingerprint / keypad / exit button at the door. The node decides by itself (works offline):
         door_guard counts the wrong ones and refuses the keypad during a lockout."""
+        if kind == "rfid":
+            return self.card_event(ok, finger_id)
         opens, events = self.guard.attempt(kind, ok, finger_id)
         for ev in events:
             self.publish("home/door/event", json.dumps(ev), force=True)
@@ -656,7 +671,9 @@ HELP = """commands:
   move <room|out>       put the person in a room (presence sensors follow), e.g. move kitchen
   temp <room> <value>   set a room's temperature, e.g. temp living 30
   use <device>          a monitor-only device draws power for 3 min, e.g. use kettle
-  finger <id|wrong>     fingerprint at the door, e.g. finger 2
+  card <id|wrong>       card on the door's reader, e.g. card 1
+  visitor <1|0>         the FC-51 outside the door sees somebody
+  finger <id|wrong>     fingerprint at the door (old parts), e.g. finger 2
   pin <ok|wrong>        PIN on the door keypad
   exit                  exit button inside the door
   door                  the door's guard: wrong attempts, round, locked and seconds left
@@ -721,10 +738,16 @@ def console(nodes, world, config, stop):
                 n = door()
                 print(f"door guard: {n.guard.status()}, settings {n.guard.settings}" if n
                       else "the door node is not running", flush=True)
-            elif cmd in ("finger", "pin", "exit"):
+            elif cmd in ("card", "visitor", "finger", "pin", "exit"):
                 n = door()
                 if not n:
                     print("the door node is not running", flush=True)
+                elif cmd == "card":
+                    ok = bool(rest) and rest[0].isdigit()
+                    n.door_event("rfid", ok, int(rest[0]) if ok else None)
+                elif cmd == "visitor":
+                    room = n.devices[n.lock_dev()]["room"]
+                    n.publish(f"home/{room}/pir", "0" if rest and rest[0] == "0" else "1", retain=True)
                 elif cmd == "finger":
                     ok = rest and rest[0] != "wrong"
                     n.door_event("fingerprint", ok, int(rest[0]) if ok and rest[0].isdigit() else None)
