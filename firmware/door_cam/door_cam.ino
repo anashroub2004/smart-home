@@ -23,7 +23,12 @@ const uint16_t HUB_PORT     = 8091;
 const uint32_t RETRY_MS     = 3000;     // look for the Pi again
 const uint32_t HEARTBEAT_MS = 5000;     // the Pi answers each one ...
 const uint32_t SILENT_MS    = 15000;    // ... so this long without a word = the connection is dead
-const uint32_t FRAME_MS     = 100;      // at most 10 pictures a second
+const uint32_t FRAME_MS     = 45;       // at most ~20 pictures a second (what the sensor gives at CAM_CLOCK)
+const uint32_t REPORT_MS    = 10000;    // while live: how many pictures a second really left
+
+// The camera's clock disturbs this board's own Wi-Fi. Measured on 2026-12-30 (router on channel 3, 640x480, 3 rounds):
+// 20 MHz 4-14 pictures/s, 16 MHz 20, 10 MHz 2-11, 8 MHz 10. A slow video on another channel? Try other values here.
+const int CAM_CLOCK = 16000000;
 const framesize_t PHOTO_SIZE = FRAMESIZE_QVGA, LIVE_SIZE = FRAMESIZE_VGA;
 
 WiFiClient hub;
@@ -32,7 +37,7 @@ bool live = false;
 int noPicture = 0;
 framesize_t sizeNow = LIVE_SIZE;
 int64_t sizeSince = 0;                  // pictures older than this still have the old size
-uint32_t tTry = 0, tBeat = 0, tHeard = 0, tFrame = 0;
+uint32_t tTry = 0, tBeat = 0, tHeard = 0, tFrame = 0, tReport = 0, sentFrames = 0;
 
 // ================================================================== the camera
 bool startCamera() {
@@ -43,7 +48,7 @@ bool startCamera() {
   c.pin_d4 = 36;  c.pin_d5 = 39;  c.pin_d6 = 34;  c.pin_d7 = 35;
   c.pin_xclk = 0; c.pin_pclk = 22; c.pin_vsync = 25; c.pin_href = 23;
   c.pin_sccb_sda = 26; c.pin_sccb_scl = 27; c.pin_pwdn = 32; c.pin_reset = -1;
-  c.xclk_freq_hz = 20000000;
+  c.xclk_freq_hz = CAM_CLOCK;
   c.pixel_format = PIXFORMAT_JPEG;
   c.frame_size = LIVE_SIZE;             // the bigger one: the buffers must fit it
   c.jpeg_quality = 12;                  // 0 best .. 63 worst
@@ -154,7 +159,7 @@ void onLine() {
     if (live) setSize(LIVE_SIZE);
   } else if (line == "live on" || line == "live off") {
     bool on = line == "live on";
-    if (on != live) Serial.println(on ? "live view on" : "live view off");
+    if (on != live) { Serial.println(on ? "live view on" : "live view off"); tReport = millis(); sentFrames = 0; }
     live = on;
     setSize(live ? LIVE_SIZE : PHOTO_SIZE);
   }
@@ -202,6 +207,10 @@ void loop() {
   now = millis();
   if (now - tHeard > SILENT_MS) { Serial.println("!! the Pi is silent: connecting again"); hub.stop(); return; }
   if (now - tBeat >= HEARTBEAT_MS) { tBeat = now; sendToHub('.', nullptr, 0); }
-  if (live && now - tFrame >= FRAME_MS) { tFrame = now; sendPicture('V', 0); }
+  if (live && now - tFrame >= FRAME_MS) { tFrame = now; sendPicture('V', 0); sentFrames++; }
+  if (live && now - tReport >= REPORT_MS) {
+    Serial.printf("live: %.1f pictures/s, signal %d dBm\n", sentFrames * 1000.0 / (now - tReport), WiFi.RSSI());
+    tReport = now; sentFrames = 0;
+  }
   delay(1);
 }

@@ -8,7 +8,7 @@
   "config": {
     "schema": 3,
     "version": 2,
-    "seed": 9,
+    "seed": 10,
     "home_name": "My Studio",
     "nodes": {
       "living": {
@@ -339,7 +339,8 @@
           "RC522 RFID",
           "SG90 servo (lock)",
           "FC-51 motion (front door)",
-          "Exit button"
+          "Exit button",
+          "ESP32-CAM"
         ],
         "devices": {
           "door_lock": {
