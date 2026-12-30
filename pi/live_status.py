@@ -952,10 +952,15 @@ def clean_keep(text):
 
 
 class Keys:
-    """Single key presses without Enter, on a real Linux terminal; the terminal is put back at the end."""
+    """Single key presses without Enter; a Linux terminal is put back at the end. Windows: only for trying it on a PC."""
 
     def __init__(self):
-        self.old = None
+        self.old = self.windows = None
+        if os.name == "nt" and sys.stdin.isatty():
+            import msvcrt
+            self.windows = msvcrt
+            os.system("")                                   # an old console window understands colours after this
+            return
         try:
             import termios
             import tty
@@ -968,6 +973,19 @@ class Keys:
 
     def wait(self, seconds):
         """-> the key pressed within the time, or None."""
+        if self.windows:
+            end = time.monotonic() + seconds
+            while time.monotonic() < end:
+                if self.windows.kbhit():
+                    key = self.windows.getwch()
+                    if key in ("\0", "\xe0"):               # an arrow key is two
+                        self.windows.getwch()
+                        return ""
+                    if key == "\x03":
+                        raise KeyboardInterrupt
+                    return key
+                time.sleep(0.05)
+            return None
         if self.old is None:
             time.sleep(seconds)
             return None
