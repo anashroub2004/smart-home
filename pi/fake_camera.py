@@ -69,6 +69,7 @@ class FakeCamera:
             self.live = None
 
     def close(self):
+        camera.hang_up(self.sock)
         self.sock.close()
 
 

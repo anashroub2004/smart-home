@@ -66,6 +66,15 @@ def is_jpeg(data):
     return data[:2] == b"\xff\xd8" and b"\xff\xd9" in data[-64:]
 
 
+def hang_up(sock):
+    """End a connection that another thread may be reading. On Linux (the Pi) close() alone neither wakes that thread
+    nor tells the other side; shutdown() does both, and the thread that reads closes the socket itself."""
+    try:
+        sock.shutdown(socket.SHUT_RDWR)
+    except OSError:                               # already gone
+        pass
+
+
 def read_exact(sock, n):
     data = bytearray()
     while len(data) < n:
@@ -109,6 +118,7 @@ class CameraLink:
         threading.Thread(target=self._accept, daemon=True).start()
 
     def stop(self):
+        hang_up(self.server)
         self.server.close()
         self._drop(self.sock)
 
@@ -141,7 +151,7 @@ class CameraLink:
             old, self.sock = self.sock, sock      # a camera that restarted: the new connection counts
             watching = self.viewers > 0
         if old:
-            old.close()
+            hang_up(old)
         say(f"camera connected ({ip})")
         try:
             if watching:
@@ -164,6 +174,8 @@ class CameraLink:
         except OSError as e:
             if self._drop(sock):
                 say(f"!! camera disconnected ({e or type(e).__name__})")
+        finally:
+            sock.close()
 
     def _send(self, sock, text):
         with self.sending:
@@ -177,7 +189,7 @@ class CameraLink:
                 self.sock = None
                 self.changed.notify_all()
         if sock:
-            sock.close()
+            hang_up(sock)
         return mine
 
     def take_photo(self, wait_s=PHOTO_S):
