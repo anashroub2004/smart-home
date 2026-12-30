@@ -15,6 +15,8 @@ WorkingDirectory=/opt/smart-home
 # MQTT_USER / MQTT_PASS (pi/deploy/mqtt_setup.py) and FIREBASE_ARGS (install.sh: --cloud <key>)
 EnvironmentFile=/etc/smart-home/mqtt.env
 EnvironmentFile=-/etc/smart-home/smart-home.env
+# CAMERA_KEY: what the ESP32-CAM must know (install.sh makes it once)
+EnvironmentFile=-/etc/smart-home/camera.env
 Environment=PYTHONUNBUFFERED=1
 ExecStart=/opt/smart-home/.venv/bin/python pi/security.py $FIREBASE_ARGS
 # a crash or an exit: back in 5 s, and never give up

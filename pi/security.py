@@ -17,6 +17,9 @@ The internet may be down: every write goes to SQLite first (pi/outbox.py, table 
 Firebase when it can be, with the time it happened. MQTT stays inside the house, so nothing here needs the
 internet. A persistent MQTT session: the broker keeps the door's messages while this service restarts.
 
+The camera (pi/camera.py) is part of this service: its photos go with the alerts, and the app can ask for the live
+page. It needs CAMERA_KEY (install.sh makes it); without a camera the alerts simply have no photo.
+
 Run (Mosquitto running; Firebase emulators for the app):
     python pi/security.py
     python pi/security.py --cloud KEY.json     # the real Firebase project
@@ -40,6 +43,7 @@ ROOT = HERE.parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(ROOT))
 
+import camera  # noqa: E402
 import house_words  # noqa: E402
 import mqtt_auth  # noqa: E402
 from firebase_writer import Writer  # noqa: E402
@@ -362,6 +366,7 @@ def main():
     say(f"Firebase: {where} · SQLite: {args.db} · {svc.out.pending()} waiting to be sent · "
         f"lockout after {svc.sec.th.get('door_lockout_attempts', 5)} wrong (enforced on the door node)")
 
+    camera.attach(svc.sec, w)
     last = {"flush": 0.0, "config": time.time()}
     try:
         while True:

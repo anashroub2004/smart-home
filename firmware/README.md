@@ -30,6 +30,7 @@ firmware/
     room_node.ino          # واي فاي + MQTT + LWT، config من الـ Pi ومن الذاكرة، الأجهزة، المفاتيح، الحساسات، الطاقة
     secrets.example.h      # انسخه إلى secrets.h واملأه — secrets.h لا يدخل git (.gitignore)
   door_node/               # الباب: RC522 + قفل SG90 + زر خروج + FC-51 (التوصيل والفحص: WIRING.md القسم 9)
+  door_cam/                # كاميرا الباب ESP32-CAM: صورة أو فيديو حين يطلب الـ Pi (WIRING.md القسم 10). اللوحة: AI Thinker ESP32-CAM
 ```
 
 **التثبيت والرفع (Arduino IDE 2):**
