@@ -473,6 +473,9 @@ class FakeNode:
     def publish(self, topic, payload, retain=False, force=False):
         """Send if the value changed or the heartbeat is due (force = always). Broken sensors send nothing."""
         if any(topic.endswith("/" + b) for b in self.args.broken):
+            if topic.endswith("/mmwave") and topic not in self.sent:     # a silent radar: the real board says so
+                self.sent[topic] = ("", time.time())
+                self.client.publish(topic, "", qos=1, retain=True)
             return
         now = time.time()
         last = self.sent.get(topic)

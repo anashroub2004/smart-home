@@ -255,7 +255,7 @@ def check_sensors(rep, bus, node, rid, rc, t0, listen, seed, only_i2c=False):
             rep.add(OK, kind, f"{vals[-1]:g}{moved}")
     for kind in [] if only_i2c else presence_sensors(rc):
         topic = f"home/{rid}/{kind}"
-        vals = set(bus.since(topic, t0))
+        vals = set(bus.since(topic, t0)) - {""}            # "" = the board gets nothing from its radar
         radar_room = "mmwave" in hw
         hint = HINT["mmwave"] if kind == "mmwave" else HINT["pir_radar" if radar_room else "pir_door"]
         if not vals:
@@ -363,7 +363,7 @@ def test_device(rep, bus, rid, dev, cfg, lux_topic):
                         f"(red wire), or the signal wire is not on GPIO{hw.get('pin')}")
             bus.publish(f"home/{rid}/{dev}/set", {**before, "src": "test"})
             return
-        extra.append(f"INA226 {hw['ina']} {peak:g} W")
+        extra.append(f"INA226 {soldered(hw['ina'])} {peak:g} W")
     else:
         time.sleep(6)                                       # let a light sensor / the main meter see it
     if lux_topic and lux0 is not None and hw.get("out") in ("relay", "led", "pwm"):
