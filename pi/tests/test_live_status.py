@@ -198,19 +198,143 @@ class LiveStatusTest(unittest.TestCase):
         self.say("home/kitchen/pir", "0")
         self.assertEqual(self.row("Kitchen", "Motion").status, L.TEST)
 
-    def test_switch_lamp_servo_meter(self):
+    def test_on_and_off(self):
+        lamp = "home/living/living_light/state"
         self.on("living")
-        self.assertEqual(self.row("Living room", "Light LED").now, "unknown - switch it once")
-        self.say("home/living/living_light/power", '{"w":0.06}')
-        r = self.row("Living room", "Light LED")
-        self.assertEqual((r.status, r.now), (L.LOOK, "ordered ON"))           # never "connected": it cannot answer
+        self.assertEqual(self.row("Living room", "Light LED").status, L.WAIT)
+        for v, want in ((1, "ON"), (0, "OFF")):
+            self.say(lamp, json.dumps({"v": v}))
+            self.assertEqual(self.row("Living room", "Light LED").status, want)
         self.say("home/living/living_fan/state", '{"v":1,"level":70,"src":"web"}')
-        self.assertEqual(self.row("Living room", "Fan servo").now, "ordered ON, level 70 %")
+        r = self.row("Living room", "Fan servo")
+        self.assertEqual((r.status, r.now[:10]), ("ON", "level 70 %"))
         self.assertEqual(self.row("Living room", "Fan wall switch").status, L.TEST)
         self.say("home/living/living_fan/state", '{"v":1,"level":100,"src":"button"}')
         self.assertEqual(self.row("Living room", "Fan wall switch").status, L.OK)
-        self.say("home/living/living_fan/power", '{"w":0.82}')
-        self.assertEqual((self.row("Living room", "Fan meter").status, self.row("Living room", "Fan meter").now), (L.OK, "0.82 W"))
+        self.t += 5
+        self.say("home/living/status", "offline")
+        self.assertEqual(self.row("Living room", "Light LED").status, L.OFF)
+        self.say("home/living/status", "online")             # it restarted: what it said before is not true any more
+        self.assertEqual(self.row("Living room", "Light LED").status, L.WAIT)
+
+    def test_boards_are_asked_for_their_states(self):
+        self.assertEqual(self.h.to_ask(self.t), [])          # nobody is online
+        self.on("living", "door")
+        self.assertEqual(self.h.to_ask(self.t), [])          # a new board tells it by itself in a moment
+        self.t += 2
+        want = {"home/living/living_fan/set", "home/living/living_light/set", "home/kitchen/kitchen_light/set"}
+        self.assertEqual(set(self.h.to_ask(self.t)), want)   # never the door: it would open
+        self.assertEqual(self.h.to_ask(self.t), [])
+        self.say("home/living/living_light/state", '{"v":0}')
+        asked = 0
+        for _ in range(60):
+            self.t += 1
+            topics = self.h.to_ask(self.t)
+            self.assertNotIn("home/living/living_light/set", topics)
+            asked += len(topics)
+        self.assertEqual(asked, 2 * (L.ASK_TIMES - 1))
+        self.assertEqual(self.row("Kitchen", "Light LED").status, L.CHECK)
+
+    def test_a_normal_move_is_seen_by_the_meter(self):
+        self.on("living")
+        state, power = "home/living/living_fan/state", "home/living/living_fan/power"
+        self.say(state, '{"v":0,"level":40}')
+        self.say(power, '{"w":0.03}')
+        self.assertIn("press t", self.row("Living room", "Fan servo").now)
+        self.say(state, '{"v":1,"level":100}')
+        self.assertIn("moving?", self.row("Living room", "Fan servo").now)
+        self.t += 4
+        self.say(power, '{"w":0.09}')
+        self.assertIn("MOVED 4 s ago (0.03 -> 0.09 W)", self.row("Living room", "Fan servo").now)
+        self.t += 60
+        self.say(power, '{"w":0.03}')
+        self.say(state, '{"v":1,"level":100}')               # the same angle again: no new move
+        self.assertIn("MOVED 64 s ago", self.row("Living room", "Fan servo").now)
+        self.say(state, '{"v":0,"level":100}')
+        self.t += 12
+        self.say(power, '{"w":0.04}')
+        r = self.row("Living room", "Fan servo")
+        self.assertEqual(r.status, "OFF")                    # not sure is not "it did not move"
+        self.assertIn("too short", r.now)
+
+    def shake(self, watts, answers=True, online=True, stop_after=None, before='{"v":0,"level":40}'):
+        """The servo test with a pretended board: answers every /set, its meter says `watts` every 5 s."""
+        self.on("living")
+        self.say("home/living/living_fan/state", before)
+        self.say("home/living/living_fan/power", '{"w":0.04}')
+        sent, test = [], self
+
+        def publish(topic, body):
+            sent.append((topic, json.loads(body)))
+            if answers:
+                test.say("home/living/living_fan/state", body)
+
+        class Stop:
+            flag, last = False, 0
+
+            def is_set(self):
+                return self.flag
+
+            def wait(self, seconds):
+                test.t += seconds
+                if watts is not None and test.t - self.last >= 5:
+                    self.last = test.t
+                    test.say("home/living/living_fan/power", json.dumps({"w": watts}))
+                self.flag = self.flag or (stop_after is not None and len(sent) >= stop_after)
+                return self.flag
+
+        self.t += 1
+        servo = self.h.servos("living")[0]
+        L.test_servo(self.h, publish, *servo, Stop(), clock=lambda: self.t)
+        self.assertTrue(all(t == "home/living/living_fan/set" and b["src"] == "test" for t, b in sent))
+        return sent, self.row("Living room", "Fan servo")
+
+    def test_servo_test_moved(self):
+        sent, r = self.shake(0.4)
+        self.assertEqual(r.status, "OFF")
+        self.assertIn("MOVED (test 0 s ago: 0.04 -> 0.4 W)", r.now)
+        self.assertEqual(sent[-1][1], {"v": 0, "level": 40, "src": "test"})     # back as it was
+        self.assertEqual({b["v"] for _, b in sent[:-1]}, {0, 1})
+
+    def test_servo_test_not_moving(self):
+        _, r = self.shake(0.05)
+        self.assertEqual(r.status, L.STUCK)
+        self.assertIn("orange wire on D25", r.fix)
+
+    def test_servo_test_no_current(self):
+        _, r = self.shake(0.0)
+        self.assertEqual(r.status, L.STUCK)
+        self.assertIn("red wire", r.fix)
+
+    def test_servo_test_that_proves_nothing(self):
+        _, r = self.shake(None)
+        self.assertEqual(r.status, "OFF")
+        self.assertIn("no reading from its meter", r.now)
+
+    def test_servo_test_board_silent(self):
+        _, r = self.shake(0.05, answers=False)
+        self.assertIn("did not answer", r.now)
+
+    def test_servo_test_interrupted_puts_it_back(self):
+        sent, r = self.shake(0.4, stop_after=3, before='{"v":1}')
+        self.assertEqual(len(sent), 4)
+        self.assertEqual(sent[-1][1], {"v": 1, "level": 70, "src": "test"})
+        self.assertNotEqual(r.status, L.STUCK)
+
+    def test_only_metered_servos_are_tested(self):
+        self.on()
+        for room, dev in (("living", "living_fan"), ("bedroom", "bedroom_fan"), ("bathroom", "washer"), ("living", "living_light")):
+            self.say(f"home/{room}/{dev}/state", '{"v":0}')
+        self.assertEqual([s[2] for s in self.h.servos()], ["living_fan", "bedroom_fan", "washer"])
+        self.assertEqual([s[2] for s in self.h.servos("bedroom")], ["bedroom_fan", "washer"])
+        self.assertEqual(self.h.servos("door"), [])
+
+    def test_servo_without_current(self):
+        self.on("living")
+        self.say("home/living/living_fan/power", '{"w":0.0}')
+        self.assertIn("draws nothing", self.row("Living room", "Fan meter").now)
+        self.say("home/living/living_fan/power", '{"w":0.03}')
+        self.assertEqual(self.row("Living room", "Fan meter").now, "0.03 W")
 
     def test_main_meter(self):
         self.on("living")
@@ -239,13 +363,21 @@ class LiveStatusTest(unittest.TestCase):
         self.say("home/door/event", '{"type":"exit_button","ok":true}')
         self.assertEqual(self.row("Entrance", "Exit button").status, L.OK)
         self.say("home/entrance/door_lock/state", '{"v":1,"src":"rfid"}')
-        self.assertEqual(self.row("Entrance", "Lock servo").now, "ordered OPEN")
+        self.assertEqual(self.row("Entrance", "Lock servo").status, "OPEN")
+        self.say("home/entrance/door_lock/state", '{"v":0,"src":"system"}')
+        self.assertEqual(self.row("Entrance", "Lock servo").status, "LOCKED")
         self.h.usb_open("p")
         self.h.usb_line("p", "RC522: NO ANSWER - check its 7 wires and 3.3V", self.t)
         self.assertEqual(self.row("Entrance", "Card reader").status, L.BAD)
         for state, want in (("connected", L.OK), ("none", L.BAD), ("closed", L.CHECK), (None, L.WAIT)):
             self.h.system = {"camera": state}
             self.assertEqual(self.row("Entrance", "Camera").status, want)
+
+    def test_lock_is_known_after_its_open_time(self):
+        self.on("door")
+        self.assertEqual(self.row("Entrance", "Lock servo").status, L.WAIT)
+        self.t += 16                                         # open_s = 10: it would have locked itself by now
+        self.assertEqual(self.row("Entrance", "Lock servo").status, "LOCKED")
 
     def test_usb_says_why_it_does_not_connect(self):
         self.h.usb_open("p")
@@ -286,6 +418,12 @@ class LiveStatusTest(unittest.TestCase):
             text = " ".join(" ".join(L.paint(l, width - 1, False).split()) for k, l in lines if k == "fix")
             self.assertIn("plug back one by one)".split()[-1], text)
             self.assertNotIn("~", "".join(L.paint(l, width - 1, False) for k, l in lines if k == "row"))
+        self.shake(0.4, before='{"v":1,"level":70}')         # the long verdict of a servo: not cut either
+        for width in (80, 100):
+            lines, _ = L.draw(self.h, self.t, only=1, width=width)
+            text = " ".join(" ".join(L.paint(l, width - 1, False) for _, l in lines).split())
+            self.assertIn("0.4 W)", text)
+            self.assertNotIn("draws nothing", text)
         one, _ = L.draw(self.h, self.t, only=3)
         text = "\n".join(L.paint(l, 300, False) for _, l in one)
         self.assertIn("DOOR BOARD", text)
@@ -358,6 +496,8 @@ class LinuxTest(unittest.TestCase):
         os.write(fd, b"3")
         time.sleep(1)
         read_until(b"DOOR BOARD")
+        os.write(fd, b"t")                                   # no board is there: it must say so, not stop
+        read_until(b"no servo to test")
         os.write(fd, b"\x1b[A")                              # an arrow key must not stop it
         time.sleep(1)
         os.write(fd, b"q")
