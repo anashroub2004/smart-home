@@ -67,6 +67,11 @@ else
   echo "kept: $(cat "$ETC/smart-home.env")"
 fi
 
+if [[ ! -s "$ETC/camera.env" ]]; then         # the door camera's key: made once, then kept
+  (umask 077; echo "CAMERA_KEY=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')" > "$ETC/camera.env")
+fi
+echo "the door camera's key (CAM_KEY in firmware/door_cam/secrets.h): sudo cat $ETC/camera.env"
+
 step "7/9 the lock on Mosquitto: a password for each node and for the hub, each only its own topics"
 "$APP/.venv/bin/python" "$APP/pi/deploy/mqtt_setup.py" --db "$APP/ai/data/home.db"
 chown mosquitto:mosquitto /etc/mosquitto/smart-home.passwd /etc/mosquitto/smart-home.acl
