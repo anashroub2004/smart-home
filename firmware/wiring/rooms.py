@@ -2,7 +2,7 @@
 
 The boards are drawn as they sit in the hub: living = USB at the bottom, bedroom = USB at the top (pins upside down).
 Pins must match docs/seed.json and firmware/WIRING.md. One exception: the washer meter is the 0x44 module and the main
-meter the 0x45 one (they sit in each other's place on our mockup; room_node.ino inaOf() knows it, /config says 0x45).
+meter the 0x45 one, on the living board (room_node.ino inaOf() knows it; /config says washer 0x45, main meter 0x44).
 The door's pins are the ones in firmware/door_node/door_node.ino."""
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -11,7 +11,8 @@ from draw import *
 BX, BW, P = 1050, 300, 46
 NODES = {"living": ("LIVING ROOM", "micro-USB · ESP32 #1", False), "bedroom": ("BEDROOM", "USB-C · ESP32 #2", True),
          "door": ("FRONT DOOR", "micro-USB · ESP32 #3", False)}
-TAGS = {"3V3": ("3.3V", 46), "GND": ("GND", 38), "5V": ("5V", 30)}
+TAGS = {"3V3": ("3.3V", 46), "GND": ("GND", 38), "5V": ("5V", 30), "PSU": ("ADAPTER +", 90)}
+COL["PSU"] = COL["5V"]
 
 
 def board(p, node, used):
@@ -64,7 +65,8 @@ def pill(p, x, y, kind):
     p.t(x, y + 5, text, size=12.5, fill="#fff", weight="bold", layer="top")
 
 
-def meter(p, x, y, addr, name, note):
+def meter(p, x, y, addr, name, note, main=False):
+    """main: the main meter, fed by the 5V adapter; its IN− is the 5V of the whole house."""
     title(p, x + 160, y - 14, name)
     p.r(x, y, 320, 120, "#1e5fa8", "#0d3d73", rx=6, sw=2)
     p.r(x + 22, y + 12, 60, 22, "#212121", rx=2)
@@ -74,7 +76,9 @@ def meter(p, x, y, addr, name, note):
     p.t(x + 160, y + 67, note, size=12, fill="#ffe082", weight="bold")
     pins = header(p, ["IN+", "IN−", "VBS", "ALE", "SCL", "SDA", "GND", "VCC"], x + 34, y + 103, 36)
     p.wire([pins["IN−"], pins["VBS"]], "5V")
-    tag(p, pins["IN+"], "5V", d=32)
+    tag(p, pins["IN+"], "PSU" if main else "5V", d=70 if main else 32)
+    if main:
+        tag(p, pins["IN−"], "5V", d=32)
     tag(p, pins["GND"], "GND", d=32)
     tag(p, pins["VCC"], "3V3", d=58)
     return pins
@@ -189,8 +193,8 @@ def t_servo(name, pin, addr):
     return name, [("orange", pin), ("brown", "GND"), ("red", f"! INA226 {addr} IN−")]
 
 
-def t_ina(name, what):
-    return name, [("IN+", "5V (VIN row)"), ("IN−", what), ("VBS", "IN− (jumper)"), ("ALE", "empty"),
+def t_ina(name, what, source="5V (VIN row)"):
+    return name, [("IN+", source), ("IN−", what), ("VBS", "IN− (jumper)"), ("ALE", "empty"),
                   ("SCL", "D22"), ("SDA", "D21"), ("GND", "GND"), ("VCC", "3.3V")]
 
 
@@ -204,6 +208,9 @@ def living():
     toggle(p, e, "D33", 750, 260, "LIGHT switch", "living · cable 07", "B")
     toggle(p, e, "D32", 900, 260, "FAN switch", "living · cable 07", "B")
     i2c(p, e, m, 1, 1050)
+    mm = meter(p, 40, 770, "0x45", "MAIN METER (whole house)", "A0 bridged to VCC → 0x45 · ALE: empty", main=True)
+    for role, yy in (("SCL", 1070), ("SDA", 1050)):
+        p.wire([(m[role][0], yy), (mm[role][0], yy), mm[role]], role)
     ls = lightsensor(p, 1470, 170, "BH1750", "0x23", ["SCL", "SDA", "ADDR", "GND", "VCC"], "cable 03 · yellow")
     p.wire([ls["SCL"], (ls["SCL"][0], e["D22"][1]), e["D22"]], "SCL")
     p.wire([ls["SDA"], (ls["SDA"][0], e["D21"][1]), e["D21"]], "SDA")
@@ -213,12 +220,14 @@ def living():
     presence(p, e, 1900, 430, "HLK-LD2410C radar (living)", "cable 01 · red")
     climate(p, e, 2200, 500, "cable 02 · orange")
     meaning(p, 1500, 780, 840, "BOTTOM half (living board)", [
+        "! ADAPTER + goes ONLY to the main meter's IN+. Its IN− → VIN row = 5V of the whole house",
         "! LED: long leg (+) → resistor → D26", "! Fan servo RED goes to INA226 IN−, not to 5V", "! FC-51 VCC → 3.3V only, never 5V",
         "! Radar VCC → 5V · radar TX → D16, radar RX → D17", "Switch: either leg → its pin, other leg → GND",
-        "BH1750 (0x23) + INA226 (0x40) share D21 and D22"])
+        "BH1750 (0x23), fan meter (0x40) and main meter (0x45) share D21 and D22"])
     connections(p, 1120, [[RADAR, t_sw("FAN switch", "D32")],
                           [t_fc("FC-51 living motion", "D18"), t_led("Living LED", "D26"), t_ina("INA226 0x40 (fan)", "servo red")],
-                          [DHT, t_sw("LIGHT switch", "D33")],
+                          [DHT, t_sw("LIGHT switch", "D33"),
+                           t_ina("INA226 0x45 (MAIN METER)", "5V (VIN row) = the whole house", "! 5V adapter +, nothing else")],
                           [("BH1750 (0x23)", [("VCC", "3.3V"), ("GND", "GND"), ("SCL", "D22"), ("SDA", "D21"), ("ADDR", "empty")]),
                            t_servo("Fan servo", "D25", "0x40")]])
     return p
@@ -258,7 +267,7 @@ def bedroom():
     meaning(p, 40, 240, 350, "TOP half", [
         "! Light sensor VCC → 3.3V only", "! (5V would kill D35)", "Light sensor AO → D35, DO empty", "! FC-51 VCC → 3.3V only",
         "! Radar VCC → 5V", "Radar TX → D16, RX → D17", "! LED long leg (+) →", "resistor → D26", "! Servo RED → INA226 IN−",
-        "Switch: one leg → pin,", "other leg → GND", "On D21 / D22: INA226 0x40, 0x44", "(washer) and 0x45 (main meter)"])
+        "Switch: one leg → pin,", "other leg → GND", "On D21 / D22: INA226 0x40", "(fan) and 0x44 (washer)"])
     connections(p, 1150, [[RADAR, t_sw("FAN switch", "D32")],
                           [t_fc("FC-51 bedroom motion", "D18"), t_led("Bedroom LED", "D26"), t_ina("INA226 0x40 (fan)", "servo red")],
                           [DHT, t_sw("LIGHT switch", "D33")],
@@ -281,7 +290,7 @@ def bathroom():
         "! FC-51 VCC → 3.3V only, never 5V", "! Washer servo RED → INA226 IN−, not to 5V", "! LED: long leg (+) → resistor → D27",
         "Switch: either leg → D14, other leg → GND", "Washer has NO switch: app / AI only",
         "! Washer meter = the module with the A1 pad soldered (0x44)",
-        "Main meter (A0 pad, 0x45) is not in a room → hub picture"])
+        "Main meter (A0 pad, 0x45) is on the LIVING board"])
     connections(p, 1160, [[t_servo("Washer servo", "D13", "0x44")],
                           [t_sw("Bathroom LIGHT switch", "D14"), t_ina("INA226 0x44 (washer)", "washer servo red")],
                           [t_led("Bathroom LED", "D27")], [t_fc("FC-51 bathroom motion", "D34")]])

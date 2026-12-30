@@ -97,7 +97,7 @@ class HouseState:
         self.l = listener or Listener()
         self.clock = clock          # time.time, or the shared test clock (pi/hub_clock.py, --sim-clock)
         self.rooms, self.devices, self.nodes = {}, {}, {}
-        self.hub = {"w": None, "at": 0.0}   # the main meter (INA226 0x44 after the 5V supply, on the bedroom node)
+        self.hub = {"w": None, "at": 0.0}   # the main meter (after the 5V supply, on the living node)
         self.sims = {}                      # node -> its home/<node>/sim/state (pi/sensor_sim.py)
         self.sim_keys, self.sim_rooms = set(), set()
         self.heard = {}          # node -> its last status, also of boards /config does not have (yet)

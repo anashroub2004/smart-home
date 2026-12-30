@@ -353,8 +353,9 @@ def legend(p, x, y, notes, w=520):
 
 def common_power(p, esp, rails, ps, gnd_x, x33, xg):
     """PSU -> 5V/GND rails, ESP32 3V3/GND -> top rails, GND jumper between the two GND rails."""
-    p.wire([ps["+"], (ps["+"][0], rails["5V"])], "5V")
-    p.wire([ps["-"], (ps["-"][0], rails["GNDB"])], "GND")
+    if ps:
+        p.wire([ps["+"], (ps["+"][0], rails["5V"])], "5V")
+        p.wire([ps["-"], (ps["-"][0], rails["GNDB"])], "GND")
     e3 = esp["3V3"]
     p.wire([e3, (x33, e3[1]), (x33, rails["3V3"])], "3V3")
     eg = esp["GNDR"]
