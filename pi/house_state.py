@@ -184,7 +184,10 @@ class HouseState:
         elif len(p) == 3 and p[1] in self.rooms and p[2] in SENSORS:
             self.on_sensor(p[1], p[2], number(payload))
         elif len(p) == 3 and p[1] in self.rooms and p[2] in PRESENCE:
-            self.on_presence(p[1], p[2], number(payload))
+            if p[2] == "mmwave" and not payload.strip():
+                self.radar_gone(p[1])
+            else:
+                self.on_presence(p[1], p[2], number(payload))
         elif len(p) == 4 and p[2] in self.devices and p[3] == "state":
             self.on_state(p[2], json.loads(payload))
         elif len(p) == 4 and p[2] in self.devices and p[3] == "power":
@@ -258,6 +261,16 @@ class HouseState:
             room[kind] = v
             self.l.room_changed(rid)
         self.l.reading(f"{rid}/{kind}", v)
+        self.update_occ(rid)
+
+    def radar_gone(self, rid):
+        """An empty mmwave message: the board gets nothing from its radar (a loose wire). Its last word must not count
+        for ever, so until it speaks again the room works like one without a radar (its FC-51 + the hold time), and
+        a kitchen with "confirm_with" is not checked against it."""
+        if self.rooms[rid].pop("mmwave", None) is None:
+            return
+        self.l.reading(f"{rid}/mmwave", 0)              # SQLite: no endless "someone is here" for the AI
+        self.l.room_changed(rid)
         self.update_occ(rid)
 
     def power(self):

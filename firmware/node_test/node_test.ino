@@ -31,6 +31,7 @@ const char* MQTT_PASS = "PASSWORD_FROM_/etc/smart-home/mqtt-users.txt";
 #define PIN_FC51      34   // FC-51 = motion sensor of the kitchen / bathroom. Input only: power every FC-51 from 3V3
 #define PIN_SDA       21
 #define PIN_SCL       22
+#define PIN_LDR       35   // bedroom only: MH LDR module AO. VCC on 3V3 only!
 #define PIN_FAN       25   // fan servo signal
 #define PIN_LIGHT1    26   // room light LED (through 220-330 ohm)
 #define PIN_LIGHT2    27   // kitchen / bathroom light LED (through 220-330 ohm)
@@ -41,17 +42,18 @@ const char* MQTT_PASS = "PASSWORD_FROM_/etc/smart-home/mqtt-users.txt";
 
 #if defined(NODE_LIVING)
   const char* NODE = "living";  const char* ROOM1 = "living";  const char* ROOM2 = "kitchen";
-  const uint8_t LUX_ADDR = 0x39;            // TSL2561 (living room)
-  const uint8_t INA_ADDR[] = {0x40};        const char* INA_NAME[] = {"living_fan"};
-  const float INA_SHUNT[] = {0.1};          // ohms, printed on the board: R100 = 0.1, R020 = 0.02, R010 = 0.01
+  const uint8_t LUX_ADDR = 0x23;            // BH1750 (living room)
+  // 0x45 = MAIN METER right after the 5V power supply: the whole house (the module with the A0 pad soldered to VCC)
+  const uint8_t INA_ADDR[] = {0x40, 0x45};  const char* INA_NAME[] = {"living_fan", "MAIN (whole house)"};
+  const float INA_SHUNT[] = {0.1, 0.1};     // ohms, printed on the board: R100 = 0.1, R020 = 0.02, R010 = 0.01
   const bool HAS_WASHER = false;
   const bool HAS_DOOR_FC51 = KITCHEN_FC51;
 #elif defined(NODE_BEDROOM)
   const char* NODE = "bedroom"; const char* ROOM1 = "bedroom"; const char* ROOM2 = "bathroom";
-  const uint8_t LUX_ADDR = 0x23;            // BH1750 (bedroom)
-  // 0x44 = MAIN METER right after the 5V power supply: the whole house (A1 bridged to VCC, shunt R010)
-  const uint8_t INA_ADDR[] = {0x40, 0x41, 0x44};  const char* INA_NAME[] = {"bedroom_fan", "washer", "MAIN (whole house)"};
-  const float INA_SHUNT[] = {0.1, 0.1, 0.01};
+  const uint8_t LUX_ADDR = 0;               // MH LDR module on D35 (analog), not on I2C
+  // 0x44 = the module with the A1 pad soldered to VCC
+  const uint8_t INA_ADDR[] = {0x40, 0x44};  const char* INA_NAME[] = {"bedroom_fan", "washer"};
+  const float INA_SHUNT[] = {0.1, 0.1};
   const bool HAS_WASHER = true;
   const bool HAS_DOOR_FC51 = true;          // bathroom motion sensor
 #else
@@ -105,8 +107,9 @@ void i2cScan() {
   Serial.print("I2C found:");
   int n = 0;
   for (uint8_t a = 1; a < 127; a++) if (i2cHas(a)) { Serial.printf(" 0x%02X", a); n++; }
-  Serial.printf("  (%d)  expected: 0x%02X light", n, LUX_ADDR);
-  for (int i = 0; i < INA_N; i++) Serial.printf(", 0x%02X %s", INA_ADDR[i], INA_NAME[i]);
+  Serial.printf("  (%d)  expected:", n);
+  if (LUX_ADDR) Serial.printf(" 0x%02X light,", LUX_ADDR);
+  for (int i = 0; i < INA_N; i++) Serial.printf("%s 0x%02X %s", i ? "," : "", INA_ADDR[i], INA_NAME[i]);
   Serial.println();
 }
 uint16_t reg16(uint8_t a, uint8_t reg, bool littleEndian = false) {
@@ -116,12 +119,20 @@ uint16_t reg16(uint8_t a, uint8_t reg, bool littleEndian = false) {
   return littleEndian ? (b1 << 8) | b0 : (b0 << 8) | b1;
 }
 void luxBegin() {
+  if (!LUX_ADDR) return;
   Wire.beginTransmission(LUX_ADDR);
   if (LUX_ADDR == 0x23) { Wire.write(0x10); }                // BH1750: continuous high-res
   else { Wire.write(0x80); Wire.write(0x03); }               // TSL2561: power on (402 ms, gain 1x)
   Wire.endTransmission();
 }
+float readLdr() {                                            // an estimate, as in room_node.ino
+  float mv = analogReadMilliVolts(PIN_LDR);
+  if (mv <= 5) return 70000;
+  if (mv >= 3285) return 0;
+  return min(70000.0, 10 * pow(15000 / (10000 * mv / (3300 - mv)), 1 / 0.7));
+}
 float readLux() {
+  if (!LUX_ADDR) return readLdr();
   if (!i2cHas(LUX_ADDR)) return NAN;
   if (LUX_ADDR == 0x23) {
     if (Wire.requestFrom(LUX_ADDR, (uint8_t)2) < 2) return NAN;
@@ -258,16 +269,17 @@ void loop() {
   bool ldAlive = millis() - ldLastFrame < 2000;
   Serial.printf("[%s] DHT11 ", NODE);
   if (isnan(t)) Serial.print("NO DATA"); else Serial.printf("%.0f C %.0f %%", t, h);
-  Serial.printf(" | light 0x%02X ", LUX_ADDR);
+  if (LUX_ADDR) Serial.printf(" | light 0x%02X ", LUX_ADDR);
+  else Serial.printf(" | light LDR D35 %lu mV (cover it: goes up) ", (unsigned long)analogReadMilliVolts(PIN_LDR));
   if (isnan(lux)) Serial.print("NOT FOUND"); else Serial.printf("%.0f lux", lux);
   Serial.printf(" | radar %s", ldAlive ? (ldState == 0 ? "nobody" : ldState == 2 ? "still" : "moving") : "NO DATA");
   Serial.printf(" | %s FC-51 %s, %s", ROOM1, blocked(motion1) ? "BLOCKED" : "clear", motion1.on ? "MOTION" : "no motion");
   if (HAS_DOOR_FC51) Serial.printf(" | %s FC-51 %s, %s", ROOM2, blocked(motion2) ? "BLOCKED" : "clear", motion2.on ? "MOTION" : "no motion");
   Serial.println();
-  float mainW = NAN;
+  [[maybe_unused]] float mainW = NAN;
   for (int i = 0; i < INA_N; i++) {
     float w = inaWatts(INA_ADDR[i], INA_SHUNT[i], true, INA_NAME[i]);
-    if (INA_ADDR[i] == 0x44) mainW = w;
+    if (INA_ADDR[i] == 0x45) mainW = w;
   }
 
 #if USE_MQTT

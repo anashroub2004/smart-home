@@ -34,6 +34,7 @@
 
 const uint32_t OPEN_MS_DEFAULT = 10000;   // until the first /config; then caps.lock.open_s
 const uint32_t FC51_HOLD_MS    = 30000;   // motion stays 1 this long after the last detection (as in the rooms)
+const int      FC51_MIN_READS  = 5;       // "somebody" only after 5 readings in a row: not a noise pulse (as in the rooms)
 const uint32_t HEARTBEAT_MS    = 60000;
 const uint32_t RETRY_MS        = 5000;    // MQTT reconnect
 const uint16_t KEEPALIVE_S     = 10;      // the broker sends our last will ~15 s after we vanish
@@ -143,10 +144,15 @@ void buttonPoll() {
 
 void motionPoll() {
   static uint32_t seen = 0;
+  static int run = 0;
   if (digitalRead(PIN_MOTION) == LOW) {
+    if (run < FC51_MIN_READS && ++run < FC51_MIN_READS) return;
     if (!motionNow) Serial.println("** somebody at the door");
     seen = millis(); motionNow = true;
-  } else if (motionNow && millis() - seen >= FC51_HOLD_MS) motionNow = false;
+  } else {
+    run = 0;
+    if (motionNow && millis() - seen >= FC51_HOLD_MS) motionNow = false;
+  }
 }
 
 void command(String s) {

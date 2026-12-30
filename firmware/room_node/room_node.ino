@@ -45,6 +45,8 @@
 const uint32_t SENSOR_EVERY_MS = 5000;    // read the sensors
 const uint32_t HEARTBEAT_MS    = 60000;   // send a reading again after this long even if it did not change
 const uint32_t FC51_HOLD_MS    = 30000;   // motion stays 1 this long after the last detection
+const int      FC51_MIN_READS  = 5;       // "something there" only after 5 readings in a row (50 ms): not a noise pulse
+const uint32_t RADAR_SILENT_MS = 15000;   // no radar data for this long = the room has no radar (an empty mmwave message)
 const uint32_t RETRY_MS        = 5000;    // MQTT reconnect
 const uint16_t KEEPALIVE_S     = 10;      // the broker sends our last will ~15 s after we vanish
 
@@ -87,7 +89,7 @@ struct Room {
   bool temp = false, hum = false, lux = false, mmwave = false, pir = false;
   bool ldr = false;                 // the light comes from the MH LDR module on PIN_LDR, not from I2C
   int motionPin = -1;
-  bool pirSent = false;             // a 0 went out since the last connect
+  bool pirSent = false;             // the first 0 after a boot went out
   // sensor simulation: the chosen value of each kind (simHas), until simUntil; real = the last real reading
   bool simHas[N_KIND] = {false, false, false, false, false};
   float simV[N_KIND], real[N_KIND] = {NAN, NAN, NAN, NAN, NAN};
@@ -184,17 +186,31 @@ float readLdr() {
   return lux > 70000 ? 70000 : lux;
 }
 
-uint8_t luxAddr = 0;
-void luxBegin() {
-  luxAddr = i2cHas(0x23) ? 0x23 : i2cHas(0x39) ? 0x39 : 0;
-  if (!luxAddr) return;
+uint8_t luxAddr = 0; uint32_t luxAt = 0;    // since when it measures
+void luxStart() {                           // also after every reading: a sensor that lost its power for a moment
+                                            // sleeps, and would say 0 lux (dark) until the next boot
+  luxAt = millis();
   Wire.beginTransmission(luxAddr);
   if (luxAddr == 0x23) Wire.write(0x10);                     // BH1750: continuous high-res
   else { Wire.write(0x80); Wire.write(0x03); }               // TSL2561: power on (402 ms, gain 1x)
   Wire.endTransmission();
 }
+void luxBegin() {
+  luxAddr = i2cHas(0x23) ? 0x23 : i2cHas(0x39) ? 0x39 : 0;
+  if (luxAddr) luxStart();
+}
+float luxNow();
 float readLux() {
+  static bool zero = false;
   if (!luxAddr || !i2cHas(luxAddr)) { luxBegin(); return NAN; }
+  if (millis() - luxAt < 500) return NAN;                    // still measuring
+  float lux = luxNow();
+  luxStart();
+  bool first = lux == 0 && !zero;                            // a first 0 may be a sleeping sensor: the next one is real
+  zero = lux == 0;
+  return first ? NAN : lux;
+}
+float luxNow() {
   if (luxAddr == 0x23) {
     if (Wire.requestFrom(luxAddr, (uint8_t)2) < 2) return NAN;
     uint16_t raw = Wire.read() << 8; raw |= Wire.read();
@@ -339,10 +355,11 @@ bool loadConfig(const char* json, size_t len) {
   }
   nDev = nn;
   for (int i = 0; i < nnr; i++) {
-    for (int j = 0; j < nRoom; j++)                 // a room we already simulate keeps its simulation
+    for (int j = 0; j < nRoom; j++)                 // a room we already have keeps its simulation and its first 0
       if (rooms[j].id == nr[i].id) {
         for (int k = 0; k < N_KIND; k++) { nr[i].simHas[k] = rooms[j].simHas[k] && nr[i].has(k); nr[i].simV[k] = rooms[j].simV[k]; }
         nr[i].simUntil = rooms[j].simUntil;
+        nr[i].pirSent = rooms[j].pirSent;
       }
   }
   for (int i = 0; i < nnr; i++) rooms[i] = nr[i];
@@ -352,6 +369,26 @@ bool loadConfig(const char* json, size_t len) {
 
   Serial.printf("config v%ld: %d rooms, %d devices\n", cfgVersion, nRoom, nDev);
   return true;
+}
+
+// FC-51: LOW = something in front. 1 while it sees you and 30 s after; a new 1 only after a real 0
+// (the Pi counts each 0 -> 1 on the bathroom as one pass). Read by the switch task every 10 ms, so a slow network
+// never hides a pass, and one noise pulse on a long cable cannot hold the room "occupied" for 30 s.
+struct Motion { int pin; volatile bool on; uint32_t tSeen; int run; volatile uint32_t reads, hits, pulses; };
+Motion motion[2] = {{PIN_MOTION1, false, 0, 0, 0, 0, 0}, {PIN_MOTION2, false, 0, 0, 0, 0, 0}};
+void motionPoll() {
+  for (Motion& m : motion) {
+    m.reads = m.reads + 1;
+    if (digitalRead(m.pin) == LOW) {
+      m.hits = m.hits + 1;
+      if (m.run < FC51_MIN_READS) m.run++;
+      if (m.run == FC51_MIN_READS) { m.tSeen = millis(); m.on = true; }
+    } else {
+      if (m.run && m.run < FC51_MIN_READS) m.pulses = m.pulses + 1;
+      m.run = 0;
+      if (m.on && millis() - m.tSeen >= FC51_HOLD_MS) m.on = false;
+    }
+  }
 }
 
 // ------------------------------------------------------------------ switch task: runs even with no network
@@ -369,6 +406,7 @@ void switchTask(void*) {
       if (d.writable) press(d);
     }
     xSemaphoreGive(mtx);
+    motionPoll();
     vTaskDelay(pdMS_TO_TICKS(10));
   }
 }
@@ -515,7 +553,6 @@ void netPoll() {
   if (mqtt.connect(("esp-" + NODE).c_str(), NODE_NAME, MQTT_PASS, status.c_str(), 1, true, "offline")) {
     Serial.printf("MQTT connected as %s (%s)\n", NODE_NAME, WiFi.localIP().toString().c_str());
     nSent = 0;                                              // send everything again
-    for (int i = 0; i < nRoom; i++) rooms[i].pirSent = false;
     pub(status, "online", true, true);
     mqtt.subscribe(T(NODE + "/config").c_str(), 1);         // retained: the Pi's copy arrives at once
     mqtt.subscribe(T(NODE + "/sim").c_str(), 1);
@@ -535,49 +572,57 @@ void publishStates() {
   for (int i = 0; i < nDev; i++) {
     Dev& d = devs[i];
     if (!d.dirty) continue;
-    String body = stateJson(d), topic = T(d.room + "/" + d.id + "/state");
+    String body = stateJson(d), topic = T(d.room + "/" + d.id + "/state"), src = d.src;
+    d.dirty = false; d.src = "";                             // before sending: a press meanwhile marks it again
     xSemaphoreGive(mtx);
     bool ok = (!d.writable) || pub(topic, body, false, true);
     xSemaphoreTake(mtx, portMAX_DELAY);
-    if (ok) { d.dirty = false; d.src = ""; d.lastW = -1; }  // and its power right after (below)
+    if (ok) d.lastW = -1;                                    // and its power right after (below)
+    else { if (!d.dirty) d.src = src; d.dirty = true; }      // not sent: again next time
   }
   xSemaphoreGive(mtx);
 }
 
 // ------------------------------------------------------------------ sensors
 int ldState = 0; uint32_t ldFrame = 0;          // LD2410C: 0 none, 1 moving, 2 still, 3 both
+uint32_t ldBytes = 0, ldFrames = 0;             // since the last wiring line on the Serial
 void ldPoll() {
   static uint8_t buf[64]; static int n = 0;
   while (LD.available()) {
-    uint8_t b = LD.read();
+    uint8_t b = LD.read(); ldBytes++;
     if (n < 64) buf[n++] = b;
     if (n >= 4 && !(buf[0] == 0xF4 && buf[1] == 0xF3 && buf[2] == 0xF2 && buf[3] == 0xF1)) { memmove(buf, buf + 1, --n); continue; }
     if (n >= 6) {
       int len = buf[4] | (buf[5] << 8);
       if (len > 40) { n = 0; continue; }
       if (n >= 10 + len) {
-        if (len >= 3 && buf[7] == 0xAA) { ldState = buf[8]; ldFrame = millis(); }
+        if (len >= 3 && buf[7] == 0xAA) { ldState = buf[8]; ldFrame = millis(); ldFrames++; }
         n = 0;
       }
     }
   }
 }
 
-// FC-51: LOW = something in front. 1 while it sees you and 30 s after; a new 1 only after a real 0
-// (the Pi counts each 0 -> 1 on the bathroom as one pass).
-struct Motion { int pin; bool on; uint32_t tSeen; };
-Motion motion[2] = {{PIN_MOTION1, false, 0}, {PIN_MOTION2, false, 0}};
-void motionPoll() {
-  for (Motion& m : motion) {
-    if (digitalRead(m.pin) == LOW) { m.tSeen = millis(); m.on = true; }
-    else if (m.on && millis() - m.tSeen >= FC51_HOLD_MS) m.on = false;
-  }
-}
 bool motionOn(int pin) { for (Motion& m : motion) if (m.pin == pin) return m.on; return false; }
+
+// Serial, every 10 s: what really arrives on the wires. An FC-51 that sees nothing = 0 % (100 % = its lamp is
+// always on, or its OUT does not reach this pin: an empty pin reads LOW too). Radar: 0 bytes = its TX is not on D16 or it has no 5V; bytes, no frames = bad signal.
+void wiringLine() {
+  static uint32_t t = 0;
+  if (millis() - t < 10000) return;
+  t = millis();
+  Serial.print("wires:");
+  for (Motion& m : motion) {
+    Serial.printf(" D%d %lu%% (%lu short) %s |", m.pin, m.reads ? m.hits * 100 / m.reads : 0, m.pulses, m.on ? "MOTION" : "clear");
+    m.reads = 0; m.hits = 0; m.pulses = 0;
+  }
+  Serial.printf(" radar %lu bytes, %lu frames\n", ldBytes, ldFrames);
+  ldBytes = 0; ldFrames = 0;
+}
 
 void readSensors() {
   float t = NAN, h = NAN, lux = NAN;
-  bool ldAlive = millis() - ldFrame < 3000;
+  bool ldAlive = ldFrame && millis() - ldFrame < 3000;
   for (int i = 0; i < nRoom; i++) {
     Room& R = rooms[i];
     String base = T(R.id + "/");
@@ -586,12 +631,18 @@ void readSensors() {
     if (R.temp) { float v = R.out(K_TEMP, t); if (!isnan(v)) pub(base + "temp", String(v, 1), true); }
     if (R.hum)  { float v = R.out(K_HUM, h);  if (!isnan(v)) pub(base + "hum", String(v, 0), true); }
     if (R.lux)  { lux = R.ldr ? readLdr() : readLux(); float v = R.out(K_LUX, lux); if (!isnan(v)) pub(base + "lux", String(lround(v / 10) * 10), true); }
-    if (R.mmwave) { float v = R.out(K_MMWAVE, ldAlive ? (ldState ? 1 : 0) : NAN); if (!isnan(v)) pub(base + "mmwave", v ? "1" : "0", true); }
+    if (R.mmwave) {
+      float v = R.out(K_MMWAVE, ldAlive ? (ldState ? 1 : 0) : NAN);
+      if (!isnan(v)) pub(base + "mmwave", v ? "1" : "0", true);
+      // silent: take back its last word, else the room stays "occupied" (or the kitchen "unconfirmed") for ever
+      else if (millis() - ldFrame > RADAR_SILENT_MS) pub(base + "mmwave", "", true);
+    }
     if (R.pir) {
       bool m = R.motionPin >= 0 && motionOn(R.motionPin);
       if (R.mmwave) m = m || (ldAlive && (ldState & 1));   // the radar's "moving target" counts as pir too
       m = R.out(K_PIR, m ? 1 : 0) >= 0.5;
-      // after a boot or a reconnect the first pir is always 0: the Pi counts every 0 -> 1 as a new pass
+      // after a boot the first pir is always 0. Not after a reconnect or a new /config: the Pi counts every 0 -> 1 as
+      // a new pass, so a 0 in the middle of a detection would count the same person twice (bathroom: in = out)
       if (!R.pirSent) { if (pub(base + "pir", "0", true, true)) R.pirSent = true; continue; }
       pub(base + "pir", m ? "1" : "0", true);
     }
@@ -669,7 +720,7 @@ void setup() {
 
 void loop() {
   ldPoll();
-  motionPoll();
+  wiringLine();
   netPoll();
   publishStates();
   simTick();
