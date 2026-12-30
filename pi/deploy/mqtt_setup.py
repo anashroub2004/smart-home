@@ -9,7 +9,8 @@ user may touch only its own topics. Run by install.sh; run it again (sudo) after
                  Nobody but the hub can publish home/door/open or a node's config.
 
 Rooms and nodes come from /config (the copy kept in SQLite by the services, else docs/seed.json) — nothing
-about the house is written here. Passwords already given are kept (the boards keep working); new users get a
+about the house is written here. A newer docs/seed.json is applied to that copy first, as mqtt_ingest does when it
+starts: the rules below must fit the /config the house is about to get. Passwords already given are kept (the boards keep working); new users get a
 random one.
 
 Writes (paths are options, install.sh passes the Pi's):
@@ -42,8 +43,16 @@ def load_config(path=None, db=None):
     if db and Path(db).exists():
         row = sqlite3.connect(db).execute("SELECT value FROM meta WHERE key = 'kept_config'").fetchone()
         if row:
-            return json.loads(row[0])
+            return upgraded(json.loads(row[0]))
     return json.loads(SEED.read_text(encoding="utf-8"))["config"]
+
+
+def upgraded(config):
+    sys.path.insert(0, str(ROOT / "pi"))
+    from sim_house import upgrade_config
+    seed = json.loads(SEED.read_text(encoding="utf-8"))
+    new = upgrade_config(config, seed["config"], seed.get("retired_devices") or ())
+    return new[0] if new else config
 
 
 def acl_text(config):
@@ -60,7 +69,7 @@ def acl_text(config):
                   f"topic read home/{node}/config",
                   f"topic read home/{node}/sim", f"topic write home/{node}/sim/state"]   # sensor simulation
         if "0x44" in ((config.get("nodes") or {}).get(node) or {}).get("i2c", []):
-            lines.append("topic write home/hub/power")              # the main meter (INA226 0x44) is on this node
+            lines.append("topic write home/hub/power")              # the main meter is on this node
         for rid, room in sorted(rooms_of.get(node, [])):
             lines += [f"topic write home/{rid}/#", f"topic read home/{rid}/+/set"]
             if any("lock" in (d.get("caps") or {}) for d in (room.get("devices") or {}).values()):

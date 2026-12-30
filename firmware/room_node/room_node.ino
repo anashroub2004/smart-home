@@ -34,8 +34,8 @@
 #define PIN_SDA      21
 #define PIN_LDR      35    // MH LDR module AO (analog). ADC1 only: ADC2 pins do not read while Wi-Fi is on. VCC 3V3!
 #define PIN_SCL      22
-// The two INA226 of the bedroom node sit in each other's place on our mockup (2026-12-28): the module soldered as 0x45
-// is on the 5V supply (main meter), the one soldered as 0x44 is on the washer. /config still says washer = 0x45, so
+// Two INA226 sit in each other's place on our mockup (2026-12-28): the module soldered as 0x45 is on the 5V supply
+// (main meter, read by the living node), the one soldered as 0x44 is on the washer. /config still says washer = 0x45, so
 // inaOf() below reads the washer from 0x44. Modules back in their places: only MAIN_METER -> 0x44.
 #define MAIN_METER   0x45
 #define WASHER_SWAP  0x44  // where a device that /config puts on MAIN_METER's address really is
@@ -622,7 +622,7 @@ void readPower() {
       xSemaphoreTake(mtx, portMAX_DELAY); devs[i].lastW = w; devs[i].tW = millis(); xSemaphoreGive(mtx);
     }
   }
-  // the main meter (bedroom node): every 5 s, not retained - the Pi goes back to its estimate when it goes quiet
+  // the main meter (on whichever node has it: living): every 5 s, not retained - the Pi goes back to its estimate when it goes quiet
   float main = inaWatts(MAIN_METER, SHUNT_MAIN);
   if (!isnan(main) && mqtt.connected())
     mqtt.publish("home/hub/power", (String("{\"w\":") + String(main, 2) + "}").c_str(), false);

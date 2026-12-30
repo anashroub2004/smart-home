@@ -191,6 +191,12 @@ def sim_state(bus, node):
     return {r: s for r, s in body.items() if isinstance(s, dict) and s.get("set")} if isinstance(body, dict) else {}
 
 
+def soldered(ina):
+    """The address really soldered on the module: the main meter and the washer sit in each other's place on our
+    mockup, /config keeps the old names (firmware/room_node/room_node.ino inaOf)."""
+    return {"0x44": "0x45", "0x45": "0x44"}.get(ina, ina)
+
+
 def node_i2c(seed, node):
     return ((seed or {}).get("nodes") or {}).get(node, {}).get("i2c") or []
 
@@ -273,9 +279,9 @@ def check_power_readings(rep, bus, rid, dev, cfg, t0, listen):
     vals = [x for x in (num(v) for v in bus.since(f"home/{rid}/{dev}/power", t0)) if x is not None]
     if not vals:
         rep.add(FAIL, f"{dev} power", f"no reading in {listen} s",
-                f"INA226 {ina} not found: {HINT['i2c']}; check its address bridge (A0/A1)")
+                f"INA226 {soldered(ina)} not found: {HINT['i2c']}; check its address bridge (A0/A1)")
     else:
-        rep.add(OK, f"{dev} power", f"INA226 {ina}: {vals[-1]:g} W")
+        rep.add(OK, f"{dev} power", f"INA226 {soldered(ina)}: {vals[-1]:g} W")
 
 
 def i2c_parts(bus, node, rooms, seed, t0):
@@ -289,9 +295,9 @@ def i2c_parts(bus, node, rooms, seed, t0):
         for dev, cfg in (rc.get("devices") or {}).items():
             caps, ina = cfg.get("caps") or {}, (cfg.get("hw") or {}).get("ina")
             if ina and (caps.get("energy") == "ina" or caps.get("power") == "read"):
-                parts.append((f"{dev} INA226", ina, bool(bus.since(f"home/{rid}/{dev}/power", t0))))
+                parts.append((f"{dev} INA226", soldered(ina), bool(bus.since(f"home/{rid}/{dev}/power", t0))))
     if "0x44" in node_i2c(seed, node):
-        parts.append(("main meter INA226", "0x44", bool(bus.since("home/hub/power", t0))))
+        parts.append(("main meter INA226", soldered("0x44"), bool(bus.since("home/hub/power", t0))))
     return parts
 
 
@@ -349,10 +355,10 @@ def test_device(rep, bus, rid, dev, cfg, lux_topic):
         peak = wait_for(lambda: peak_w() >= need and peak_w(), 12)   # the node reads its INA226 every 5 s
         if not peak:
             if not bus.since(power_t, t0):
-                rep.add(FAIL, f"{dev}", f"switched on, but no reading at all from INA226 {hw['ina']}",
-                        f"INA226 {hw['ina']} not found: {HINT['i2c']}; check its address bridge (A0/A1)")
+                rep.add(FAIL, f"{dev}", f"switched on, but no reading at all from INA226 {soldered(hw['ina'])}",
+                        f"INA226 {soldered(hw['ina'])} not found: {HINT['i2c']}; check its address bridge (A0/A1)")
             else:
-                rep.add(FAIL, f"{dev}", f"switched on, but INA226 {hw['ina']} reads {peak_w():g} W",
+                rep.add(FAIL, f"{dev}", f"switched on, but INA226 {soldered(hw['ina'])} reads {peak_w():g} W",
                         f"no current: the {hw.get('out')} on GPIO{hw.get('pin')} gets no 5V from the INA226 IN- "
                         f"(red wire), or the signal wire is not on GPIO{hw.get('pin')}")
             bus.publish(f"home/{rid}/{dev}/set", {**before, "src": "test"})
@@ -450,7 +456,7 @@ def main():
                     "(Rarely: weak Wi-Fi - see the Serial Monitor)")
         i2c = node_i2c(seed, node)
         if i2c:
-            rep.add(INFO, "i2c expected", " ".join(i2c))
+            rep.add(INFO, "i2c expected", " ".join(map(soldered, i2c)))
         check_i2c_bus(rep, i2c_parts(bus, node, nodes[node], seed, t0))   # first: it explains the lines below
         for rid, rc in nodes[node].items():
             rep.head(f"   room {rid}")
@@ -466,10 +472,10 @@ def main():
         if "0x44" in i2c:
             vals = [x for x in (num(v) for v in bus.since("home/hub/power", t0)) if x is not None]
             if vals:
-                rep.add(OK, "main meter", f"INA226 0x44: {vals[-1]:g} W (the whole house)")
+                rep.add(OK, "main meter", f"INA226 0x45: {vals[-1]:g} W (the whole house)")
             else:
                 rep.add(FAIL, "main meter", f"no home/hub/power in {args.listen} s",
-                        f"INA226 0x44 (A1 bridged to VCC, shunt R010): {HINT['i2c']}")
+                        f"INA226 0x45 (A0 bridged to VCC, shunt R100): {HINT['i2c']}")
 
     if not args.no_devices:
         print("\nSwitching each device on for a few seconds, then back ...", flush=True)

@@ -8,7 +8,7 @@
   "config": {
     "schema": 3,
     "version": 2,
-    "seed": 10,
+    "seed": 11,
     "home_name": "My Studio",
     "nodes": {
       "living": {
@@ -24,7 +24,8 @@
         ],
         "i2c": [
           "0x23",
-          "0x40"
+          "0x40",
+          "0x44"
         ]
       },
       "bedroom": {
@@ -41,8 +42,7 @@
         ],
         "i2c": [
           "0x40",
-          "0x45",
-          "0x44"
+          "0x45"
         ]
       },
       "door": {
