@@ -294,7 +294,7 @@
 
 ## الباب بالبطاقة والكاميرا (2026-12-25)
 
-> الويب والقواعد وعقدة الباب (`firmware/door_node`) و`security.py` جاهزة، والـ seed 9 يصف القطع الجديدة. المحاكي ينفّذها مع `--door-demo`. **برنامج الـ ESP32-CAM والتصوير ورابط المشاهدة على الـ Pi لم تُنفّذ بعد**، لذلك `ESP32-CAM` ليست في الـ seed حتى الآن. الأسباب والقرارات: `docs/DOOR_CAMERA_PROPOSAL.md`.
+> الويب والقواعد وعقدة الباب (`firmware/door_node`) و`security.py` جاهزة، وكذلك الكاميرا (2026-12-30): برنامجها `firmware/door_cam` و`pi/camera.py` داخل `security.py`. الـ seed 10 يصف القطع كلها. المحاكي ينفّذها مع `--door-demo`. الأسباب والقرارات: `docs/DOOR_CAMERA_PROPOSAL.md`.
 
 **البطاقة:** `home/door/event` ← `{"type":"rfid","ok":true,"card":2}`، والخطأ `{"type":"rfid","ok":false,"n":2}` (`n` = كم بطاقة مجهولة متتالية).
 `method` و`source` = `rfid`. رقم البطاقة (UID) لا يُكتب في Firebase، بل اسم صاحبها في `who` (من `/config/cards` = `{ "1": "Owner" }`، مثل `fingerprints`). البطاقة المعروفة تفتح دائماً، ولا قفل مؤقت.
